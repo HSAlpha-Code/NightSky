@@ -53,18 +53,25 @@ Dio fakeDio(FakeBackend backend, {String baseUrl = 'http://test/api'}) =>
     Dio(BaseOptions(baseUrl: baseUrl))..httpClientAdapter = backend;
 
 const providersJson = {
-  'default': 'dss2_color',
+  'default': 'desi_dr10',
   'providers': [
     {
-      'key': 'dss2_color',
-      'name': 'DSS2 Color',
-      'description': 'Digitized Sky Survey 2',
+      'key': 'desi_dr10',
+      'name': 'DESI Legacy DR10',
+      'description': 'DECam optical imaging',
       'wavelength': 'optical',
       'coverage': 'all-sky',
       'all_sky': true,
       'supports_detail': true,
       'service': 'hips2fits',
-      'credit': 'DSS2 via CDS',
+      'credit': 'Legacy Surveys / D. Lang (Perimeter Institute)',
+    },
+    {
+      'key': 'unwise',
+      'name': 'unWISE',
+      'wavelength': 'mid-infrared',
+      'all_sky': true,
+      'supports_detail': true,
     },
     {
       'key': 'nasa_starmap_2020',

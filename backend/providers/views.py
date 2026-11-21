@@ -5,8 +5,11 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from config.throttles import HeavyRateThrottle
+from config.errors import ApiError, CATALOG_UNAVAILABLE
 
 from .registry import all_providers
+from .legacy_viewer import DR10
+from landmarks.catalog import get_catalog
 from .serializers import ProviderSerializer, SkyImageRequestSerializer
 from .services import get_sky_image
 
@@ -14,7 +17,15 @@ from .services import get_sky_image
 @api_view(["GET"])
 def providers(request):
     data = ProviderSerializer([p.metadata() for p in all_providers()], many=True).data
-    return Response({"default": settings.DEFAULT_PROVIDER, "providers": data})
+    try:
+        outside = [star.id for star in get_catalog().landmarks
+                   if star.kind == "star" and not DR10.supports(star.ra, star.dec)]
+    except ApiError as exc:
+        if exc.code != CATALOG_UNAVAILABLE:
+            raise
+        outside = []  # Sky cutouts can still check the footprint by coordinates.
+    return Response({"default": settings.DEFAULT_PROVIDER, "providers": data,
+                     "uncovered_stars": {DR10.key: outside}})
 
 
 @api_view(["POST"])

@@ -29,12 +29,12 @@ void main() {
       home: Scaffold(
         body: ProviderList(
           catalog: ProviderCatalog.fromJson(providersJson),
-          selectedKey: 'dss2_color',
+          selectedKey: 'desi_dr10',
           onSelected: (k) => picked = k,
         ),
       ),
     ));
-    expect(find.text('DSS2 Color'), findsOneWidget);
+    expect(find.text('DESI Legacy DR10'), findsOneWidget);
     expect(find.text('Default'), findsOneWidget);
     await tester.tap(find.text('NASA Deep Star Maps 2020'));
     expect(picked, 'nasa_starmap_2020');
@@ -304,7 +304,7 @@ void main() {
     final jpeg = Uint8List.fromList(img.encodeJpg(img.Image(width: 8, height: 8)));
     final backend = FakeBackend()
       ..json('POST /api/solve', solveJson)
-      ..image('POST /api/sky-image', png, {'X-Provider': 'dss2_color', 'X-Credit': 'DSS2'})
+      ..image('POST /api/sky-image', png, {'X-Provider': 'desi_dr10', 'X-Credit': 'DSS2'})
       ..json('GET /api/landmarks', landmarksJson())
       ..json('GET /api/providers', providersJson);
     backend.handlers['GET /api/landmark-detail'] = (o) {
@@ -316,9 +316,9 @@ void main() {
             'image_source': survey ? 'survey' : 'jwst',
             'available_views': ['jwst', 'hst', 'survey'],
             'credit': survey
-                ? 'DSS2 Color via CDS hips2fits'
+                ? 'Legacy Surveys / D. Lang (Perimeter Institute)'
                 : 'James Webb Space Telescope (NASA/ESA/CSA) via ESA ESASky HiPS',
-            'caption': survey ? 'DSS2 Color · 9′ field' : 'JWST NIRCam · 40% of the field imaged',
+            'caption': survey ? 'DESI Legacy DR10 · 9′ field' : 'JWST NIRCam · 40% of the field imaged',
             'fov': 0.2,
             'image_jpeg_base64': base64Encode(jpeg),
           }),
@@ -373,18 +373,18 @@ void main() {
     expect(find.text('M42, NGC 1976'), findsOneWidget);
     Map<String, dynamic> lastDetailQuery() =>
         backend.requests.lastWhere((r) => r.path == '/landmark-detail').queryParameters;
-    expect(lastDetailQuery(), {'id': 'NGC1976', 'view': 'auto', 'provider': 'dss2_color'});
+    expect(lastDetailQuery(), {'id': 'NGC1976', 'view': 'auto', 'provider': 'desi_dr10'});
 
-    // Only verified detail-capable views appear: Webb, Hubble, DSS2 Color (never field-only Mellinger).
+    // Only verified detail-capable views appear: Webb, Hubble, DESI Legacy DR10 (never field-only Mellinger).
     await tester.drag(find.byType(ListView).first, const Offset(0, 800)); // back to top
     await tester.pump();
-    for (final label in ['Webb', 'Hubble', 'DSS2 Color']) {
+    for (final label in ['Webb', 'Hubble', 'DESI Legacy DR10']) {
       expect(find.widgetWithText(ChoiceChip, label), findsOneWidget, reason: label);
     }
     expect(find.widgetWithText(ChoiceChip, 'NASA Deep Star Maps 2020'), findsNothing);
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Webb')).selected, isTrue);
 
-    final dssChip = find.widgetWithText(ChoiceChip, 'DSS2 Color');
+    final dssChip = find.widgetWithText(ChoiceChip, 'DESI Legacy DR10');
     await tester.ensureVisible(dssChip);
     await tester.pumpAndSettle();
     await tester.tap(dssChip);
@@ -396,11 +396,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     }
-    expect(lastDetailQuery(), {'id': 'NGC1976', 'view': 'survey', 'provider': 'dss2_color'});
+    expect(lastDetailQuery(), {'id': 'NGC1976', 'view': 'survey', 'provider': 'desi_dr10'});
     await tester.drag(find.byType(ListView).first, const Offset(0, -600)); // credit is below
     await tester.pump();
     expect(find.text('Survey close-up'), findsOneWidget);
-    expect(find.textContaining('DSS2 Color via CDS hips2fits'), findsOneWidget);
+    expect(find.textContaining('Legacy Surveys / D. Lang (Perimeter Institute)'), findsOneWidget);
 
     // Back on the result screen, markers can be hidden.
     await tester.pageBack();
@@ -475,7 +475,7 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, 'Webb'), findsNothing);
     expect(find.widgetWithText(ChoiceChip, 'NASA Deep Star Maps 2020'), findsNothing);
     expect(find.widgetWithText(ChoiceChip, 'Hubble'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'DSS2 Color'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'DESI Legacy DR10'), findsOneWidget);
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Hubble')).selected, isTrue);
     expect(
       backend.requests.where((r) => r.path == '/landmark-detail').length,
@@ -483,7 +483,7 @@ void main() {
       reason: 'Resolving auto -> Hubble should reuse cached image without re-downloading',
     );
 
-    // 2. Star: goes straight to view=survey&provider=dss2_color without probing telescopes.
+    // 2. Star: goes straight to view=survey&provider=desi_dr10 without probing telescopes.
     backend.requests.clear();
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
@@ -498,10 +498,10 @@ void main() {
 
     expect(find.widgetWithText(ChoiceChip, 'Webb'), findsNothing);
     expect(find.widgetWithText(ChoiceChip, 'Hubble'), findsNothing);
-    expect(find.widgetWithText(ChoiceChip, 'DSS2 Color'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'DESI Legacy DR10'), findsOneWidget);
     final starQuery =
         backend.requests.singleWhere((r) => r.path == '/landmark-detail').queryParameters;
-    expect(starQuery, {'id': 'HIP91262', 'view': 'survey', 'provider': 'dss2_color'});
+    expect(starQuery, {'id': 'HIP91262', 'view': 'survey', 'provider': 'desi_dr10'});
   });
 
   testWidgets('magic reveal plays when a new image arrives, then gets out of the way',
@@ -637,7 +637,7 @@ void main() {
     final landscapePng = Uint8List.fromList(img.encodePng(img.Image(width: 64, height: 48)));
     final backend = FakeBackend()
       ..json('POST /api/solve', solveJson)
-      ..image('POST /api/sky-image', landscapePng, {'X-Provider': 'dss2_color', 'X-Credit': 'DSS2'})
+      ..image('POST /api/sky-image', landscapePng, {'X-Provider': 'desi_dr10', 'X-Credit': 'DSS2'})
       ..json('GET /api/landmarks', landmarksJson())
       ..json('GET /api/providers', providersJson);
 

@@ -15,7 +15,7 @@ if enabled, repeats this for each capture. Upload consent is requested again in 
 app session, after revocation, or when the selected server changes.
 
 The server and hosting provider can receive your IP address and request metadata.
-The backend queries astronomical image/catalogue services (including CDS, NASA SkyView,
+The backend queries astronomical image/catalogue services (including the Legacy Surveys Sky Viewer,
 ESA ESASky and MAST) using sky coordinates and image parameters. NightSky&#x27;s solver
 processes your photograph on the selected backend; it does not send the photograph
 to those survey services. Opening source links launches an external website whose
@@ -28,10 +28,10 @@ location, when permitted, and orientation sensors to position the sky. A manuall
 chosen or last available location and app preferences can be stored locally. Online
 object details and curated highlights require requests to the selected server; the
 curated index is also requested when the app starts. Downloaded astronomical images
-are cached locally (up to approximately 100 MB); the operating system may clear them.
+are cached locally (up to approximately 256 MiB); the operating system may clear them.
 Optional 16K/32K panorama maps are downloaded only on request from GitHub Releases
 and stored separately for offline use until removed in Panorama resolution, through
-Android app storage controls, or by uninstalling. These maps are outside the 100 MB cache.
+Android app storage controls, or by uninstalling. These maps are outside the 256 MiB cache.
 GitHub receives the download requests and serves the files through its download infrastructure.
 On Android, requested panorama downloads can continue in the background using WorkManager.
 Job progress and verified downloaded tiles are stored locally; network interruptions can trigger

@@ -31,7 +31,7 @@ void main() {
 
   test('full flow: prepare -> solve -> sky image', () async {
     backend.json('POST /api/solve', solveJson);
-    backend.image('POST /api/sky-image', [7], {'X-Provider': 'dss2_color', 'X-Credit': 'DSS2'});
+    backend.image('POST /api/sky-image', [7], {'X-Provider': 'desi_dr10', 'X-Credit': 'DSS2'});
     await session().start(photo, meta);
 
     final s = state();
@@ -60,7 +60,7 @@ void main() {
     expect(state().solve, isNotNull);
     expect(state().imageError!.code, 'TIMEOUT');
 
-    backend.image('POST /api/sky-image', [1], {'X-Provider': 'dss2_color'});
+    backend.image('POST /api/sky-image', [1], {'X-Provider': 'desi_dr10'});
     await session().retry();
     expect(state().imageError, isNull);
     expect(state().skyImage!.bytes, [1]);
@@ -69,7 +69,7 @@ void main() {
 
   test('changing provider refetches only the image with the new key', () async {
     backend.json('POST /api/solve', solveJson);
-    backend.image('POST /api/sky-image', [1], {'X-Provider': 'dss2_color'});
+    backend.image('POST /api/sky-image', [1], {'X-Provider': 'desi_dr10'});
     await session().start(photo, meta);
     await session().changeProvider('nasa_starmap_2020');
     expect(container.read(selectedProviderProvider), 'nasa_starmap_2020');
@@ -96,7 +96,7 @@ void main() {
 
     // Retry after cancelling fetches the image again.
     backend.hanging.clear();
-    backend.image('POST /api/sky-image', [9], {'X-Provider': 'dss2_color'});
+    backend.image('POST /api/sky-image', [9], {'X-Provider': 'desi_dr10'});
     await session().retry();
     expect(state().skyImage!.bytes, [9]);
     expect(state().imageError, isNull);
@@ -106,7 +106,7 @@ void main() {
     SessionNotifier.landmarkPollInterval = const Duration(milliseconds: 10);
     var calls = 0;
     backend.json('POST /api/solve', solveJson);
-    backend.image('POST /api/sky-image', [1], {'X-Provider': 'dss2_color'});
+    backend.image('POST /api/sky-image', [1], {'X-Provider': 'desi_dr10'});
     backend.handlers['GET /api/landmarks'] = (_) {
       calls++;
       final body = landmarksJson(m42Hires: calls == 1 ? null : true, pending: calls == 1);
@@ -156,7 +156,7 @@ void main() {
       displayRotationDeg: 90,
     );
     backend.json('POST /api/solve', solveJson);
-    backend.image('POST /api/sky-image', [5], {'X-Provider': 'dss2_color'});
+    backend.image('POST /api/sky-image', [5], {'X-Provider': 'desi_dr10'});
     backend.json('GET /api/landmarks', landmarksJson(pending: false));
 
     await session().start(landscapeRaw, landscapeMeta);
