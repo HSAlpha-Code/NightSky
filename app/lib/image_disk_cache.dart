@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 /// Disposable device storage, shared by survey details and curated image downloads.
 /// Successful reads refresh LRU order; writes are atomic and evict the oldest files.
 class ImageDiskCache {
-  ImageDiskCache({Future<Directory?> Function()? directory, this.maxBytes = 256 * 1024 * 1024})
+  ImageDiskCache({Future<Directory?> Function()? directory, this.maxBytes = 100 * 1024 * 1024})
       : _directory = directory ?? _platformDirectory;
 
   static final shared = ImageDiskCache();

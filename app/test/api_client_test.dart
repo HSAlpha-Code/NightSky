@@ -20,11 +20,10 @@ void main() {
   test('getProviders parses the catalog', () async {
     backend.json('GET /api/providers', providersJson);
     final c = await api.getProviders();
-    expect(c.defaultKey, 'desi_dr10');
-    expect(c.providers.map((p) => p.key), ['desi_dr10', 'unwise', 'nasa_starmap_2020']);
+    expect(c.defaultKey, 'dss2_color');
+    expect(c.providers.map((p) => p.key), ['dss2_color', 'nasa_starmap_2020']);
     expect(c.providers[0].supportsDetail, isTrue);
-    expect(c.providers[1].supportsDetail, isTrue);
-    expect(c.providers[2].supportsDetail, isFalse);
+    expect(c.providers[1].supportsDetail, isFalse);
   });
 
   test('solve uploads multipart image + JSON metadata', () async {
@@ -51,13 +50,13 @@ void main() {
       'X-Fallback-Message': 'DSS2 is down; showing NASA Deep Star Maps 2020 instead.',
     });
     final img = await api.skyImage(
-        pointing: SolveResult.fromJson(solveJson), providerKey: 'desi_dr10', width: 300, height: 400);
+        pointing: SolveResult.fromJson(solveJson), providerKey: 'dss2_color', width: 300, height: 400);
     expect(img.bytes, [9, 9, 9]);
     expect(img.providerKey, 'nasa_starmap_2020');
     expect(img.fallbackUsed, isTrue);
     expect(img.fallbackReason, 'PROVIDER_UNAVAILABLE');
     final body = backend.requests.single.data as Map;
-    expect(body['provider'], 'desi_dr10');
+    expect(body['provider'], 'dss2_color');
     expect(body['rotation'], 12.0);
     expect((body['width'], body['height']), (300, 400));
   });

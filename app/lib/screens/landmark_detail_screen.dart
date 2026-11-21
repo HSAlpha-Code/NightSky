@@ -8,7 +8,6 @@ import '../curated.dart';
 import '../models.dart';
 import '../state.dart';
 import '../widgets/curated_viewer.dart';
-import '../widgets/survey_credit.dart';
 
 /// Session cache of already-fetched detail images so resolving an `'auto'` probe into its
 /// concrete view (`'jwst'`, `'hst'`, or `'survey'`) never re-downloads the image.
@@ -74,26 +73,29 @@ final landmarkDetailProvider = FutureProvider.autoDispose
 }, retry: (count, error) => null);
 
 /// Surveys with enough angular resolution for sub-degree star / DSO close-ups.
-List<SkyProviderInfo> detailSurveyProviders(ProviderCatalog? catalog,
-        {String? landmarkId, Set<String> missing = const {}}) => [
+List<SkyProviderInfo> detailSurveyProviders(ProviderCatalog? catalog) => [
       for (final p in catalog?.providers ?? const <SkyProviderInfo>[])
-        if (p.supportsDetail &&
-            !missing.contains(p.key) &&
-            !(catalog?.uncoveredStars[p.key]?.contains(landmarkId) ?? false)) p,
+        if (p.supportsDetail) p,
     ];
 
-String effectiveDetailSurveyKey(ProviderCatalog? catalog, String? requestedKey,
-    {List<SkyProviderInfo>? available}) {
-  final surveys = available ?? detailSurveyProviders(catalog);
-  if (surveys.isEmpty) return requestedKey == 'unwise' ? 'unwise' : 'desi_dr10';
-  if (surveys.any((p) => p.key == requestedKey)) return requestedKey!;
-  return surveys.where((p) => p.key == catalog?.defaultKey).firstOrNull?.key ?? surveys.first.key;
+/// Normalises a wide-field provider key (such as Mellinger) to a detail-capable survey.
+String effectiveDetailSurveyKey(ProviderCatalog? catalog, String? requestedKey) {
+  final surveys = detailSurveyProviders(catalog);
+  if (surveys.isEmpty) {
+    if (requestedKey == null || requestedKey == 'skyview_mellinger' || requestedKey == 'nasa_starmap_2020') {
+      return 'dss2_color';
+    }
+    return requestedKey;
+  }
+  if (requestedKey != null && surveys.any((p) => p.key == requestedKey)) {
+    return requestedKey;
+  }
+  return surveys
+          .where((p) => p.key == catalog!.defaultKey)
+          .map((p) => p.key)
+          .firstOrNull ??
+      surveys.first.key;
 }
-
-String _surveyLabel(String key) => key == 'unwise' ? 'unWISE' : 'DESI Legacy DR10';
-
-DetailView _photoView(Landmark lm) =>
-    DetailView('curated', null, lm.isStar ? 'Telescope photo' : curatedSourceLabel);
 
 DetailView _concreteViewForSource(
   String source,
@@ -106,7 +108,7 @@ DetailView _concreteViewForSource(
     _ => DetailView(
         'survey',
         surveyKey,
-        surveys.where((p) => p.key == surveyKey).map((p) => p.name).firstOrNull ?? _surveyLabel(surveyKey),
+        surveys.where((p) => p.key == surveyKey).map((p) => p.name).firstOrNull ?? 'DSS2 Color',
       ),
   };
 }
@@ -119,17 +121,16 @@ List<DetailView> detailViews(
   String surveyKey, {
   bool hasCurated = false,
   Set<String>? availableViews,
-  Set<String> missing = const {},
 }) {
-  final surveys = detailSurveyProviders(catalog, landmarkId: lm.id, missing: missing);
+  final surveys = detailSurveyProviders(catalog);
   final surveyChips = surveys.isNotEmpty
       ? [for (final p in surveys) DetailView('survey', p.key, p.name)]
-      : [DetailView('survey', surveyKey, _surveyLabel(surveyKey))];
+      : [DetailView('survey', surveyKey, 'DSS2 Color')];
 
   final known = (lm.isStar || lm.hasHires == false) ? const {'survey'} : availableViews;
 
   return [
-    if (hasCurated) _photoView(lm),
+    if (hasCurated) const DetailView('curated', null, curatedSourceLabel),
     if (known == null)
       DetailView('auto', surveyKey, 'Finding best view…')
     else ...[
@@ -173,8 +174,6 @@ class LandmarkDetailScreen extends ConsumerStatefulWidget {
 
 class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
   DetailView? _selected;
-  bool _explicitSelection = false;
-  final _missingSurveys = <String>{};
 
   /// Credit, captions and facts are shown by default; the user can hide them.
   bool _showInfo = true;
@@ -182,10 +181,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
   void _toggleInfo() => setState(() => _showInfo = !_showInfo);
 
   void _select(DetailView v) {
-    setState(() {
-      _explicitSelection = true;
-      _selected = v;
-    });
+    setState(() => _selected = v);
     ref.read(detailPreferenceProvider.notifier).choose(v);
   }
 
@@ -199,8 +195,8 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
     final pref = ref.read(detailPreferenceProvider);
     final desired = _selected ?? pref.view;
 
-    if (hasCurated && ((!_explicitSelection && lm.isStar) || desired?.view == 'curated')) {
-      return _photoView(lm);
+    if (desired?.view == 'curated' && hasCurated) {
+      return const DetailView('curated', null, curatedSourceLabel);
     }
 
     // If desired was 'curated' on an object without curated highlights, consider the last
@@ -212,7 +208,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
         if (candidate.view == 'survey') {
           final key = effectiveDetailSurveyKey(
             ref.read(providerCatalogProvider).value,
-            candidate.providerKey ?? surveyKey, available: surveys,
+            candidate.providerKey ?? surveyKey,
           );
           return _concreteViewForSource('survey', key, surveys);
         }
@@ -236,7 +232,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
     if (candidate?.view == 'survey') {
       final key = effectiveDetailSurveyKey(
         ref.read(providerCatalogProvider).value,
-        candidate!.providerKey ?? surveyKey, available: surveys,
+        candidate!.providerKey ?? surveyKey,
       );
       return _concreteViewForSource('survey', key, surveys);
     }
@@ -248,9 +244,8 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
     final lm = widget.landmark;
     final hasCurated = ref.watch(curatedIndexProvider.select((i) => i?.has(lm.id) ?? false));
     final catalog = ref.watch(providerCatalogProvider).value;
-    final surveys = detailSurveyProviders(catalog, landmarkId: lm.id, missing: _missingSurveys);
-    final surveyKey = effectiveDetailSurveyKey(catalog,
-        _missingSurveys.contains('desi_dr10') ? 'unwise' : widget.providerKey, available: surveys);
+    final surveys = detailSurveyProviders(catalog);
+    final surveyKey = effectiveDetailSurveyKey(catalog, widget.providerKey);
 
     final probedAvail = ref.watch(landmarkAvailabilityProvider.select((m) => m[lm.id]));
     final knownAvail =
@@ -270,7 +265,6 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
       surveyKey,
       hasCurated: hasCurated,
       availableViews: knownAvail,
-      missing: _missingSurveys,
     );
     final args = (lm.id, view);
 
@@ -285,7 +279,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
                     if (d.imageSource == 'hst') 'hst',
                     'survey',
                   };
-            final concrete = _concreteViewForSource(d.imageSource, d.surveyKey ?? view.providerKey ?? surveyKey, surveys);
+            final concrete = _concreteViewForSource(d.imageSource, surveyKey, surveys);
             ref.read(resolvedDetailCacheProvider.notifier).put(lm.id, concrete, d);
             if (knownAvail == null || d.availableViews != null) {
               ref.read(landmarkAvailabilityProvider.notifier).record(lm.id, avail);
@@ -301,16 +295,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
             }
           },
           error: (e, _) {
-            if (e is ApiException && e.code == 'NO_COVERAGE' &&
-                view.providerKey == 'desi_dr10' && view.view == 'survey' && mounted) {
-              setState(() {
-                _missingSurveys.add('desi_dr10');
-                _selected = const DetailView('survey', 'unwise', 'unWISE');
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('No DR10 image covers this target. Showing unWISE.')),
-              );
-            } else if (e is ApiException &&
+            if (e is ApiException &&
                 e.code == 'NO_COVERAGE' &&
                 (view.view == 'jwst' || view.view == 'hst')) {
               ref.read(landmarkAvailabilityProvider.notifier).removeView(lm.id, view.view);
@@ -595,7 +580,7 @@ class _ImageCredit extends StatelessWidget {
           ),
         ],),
         if (detail.caption.isNotEmpty) Text(detail.caption, style: small),
-        SurveyCredit(detail.credit),
+        Text('Credit: ${detail.credit}', style: small),
       ]),
     );
   }

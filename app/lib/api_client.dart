@@ -42,37 +42,9 @@ class ApiClient {
   }
 
   Future<ProviderCatalog> getProviders() => _guard(() async {
-        final key = jsonEncode(['providers-v2', _server]);
-        final cached = await _readJson(key);
-        final savedAt = cached?['saved_at'] as int? ?? 0;
-        final now = DateTime.now().millisecondsSinceEpoch;
-        if (cached != null && now - savedAt < const Duration(days: 1).inMilliseconds) {
-          return ProviderCatalog.fromJson(cached);
-        }
-        try {
-          final resp = await _dio.get<Map<String, dynamic>>('/providers');
-          final catalog = ProviderCatalog.fromJson(resp.data!);
-          await _writeJson(key, {...resp.data!, 'saved_at': now});
-          return catalog;
-        } on DioException {
-          if (cached != null) return ProviderCatalog.fromJson(cached);
-          rethrow;
-        }
+        final resp = await _dio.get<Map<String, dynamic>>('/providers');
+        return ProviderCatalog.fromJson(resp.data!);
       });
-
-  Future<Map<String, dynamic>?> _readJson(String key) async {
-    final bytes = await _cache.read(key);
-    if (bytes == null) return null;
-    try {
-      return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    } catch (_) {
-      await _cache.remove(key);
-      return null;
-    }
-  }
-
-  Future<void> _writeJson(String key, Map<String, dynamic> value) =>
-      _cache.write(key, utf8.encode(jsonEncode(value)));
 
   Future<SolveResult> solve(Uint8List jpeg, CaptureMetadata meta) => _guard(() async {
         final form = FormData.fromMap({
@@ -92,19 +64,6 @@ class ApiClient {
     CancelToken? cancelToken,
   }) =>
       _guard(() async {
-        String cacheKey(String? provider) => jsonEncode([
-          'field-v1', _server, provider, pointing.ra, pointing.dec, pointing.fov,
-          pointing.rotation, width, height,
-        ]);
-        final key = cacheKey(providerKey);
-        final cached = await _readJson(key);
-        if (cached != null) {
-          try {
-            return _decodeField(cached);
-          } catch (_) {
-            await _cache.remove(key);
-          }
-        }
         final resp = await _dio.post<List<int>>(
           '/sky-image',
           data: {
@@ -120,37 +79,16 @@ class ApiClient {
           cancelToken: cancelToken,
         );
         final h = resp.headers;
-        final actualKey = h.value('x-provider') ?? providerKey ?? '';
-        final data = {
-          'bytes': base64Encode(resp.data!),
-          'provider': actualKey,
-          'name': h.value('x-provider-name') ?? '',
-          'credit': h.value('x-credit') ?? '',
-          'fallback': h.value('x-fallback-used') == 'true',
-          'reason': h.value('x-fallback-reason'),
-          'message': h.value('x-fallback-message'),
-        };
-        final image = _decodeField(data);
-        // A temporary outage must not pin the replacement under the requested key.
-        if (!image.fallbackUsed ||
-            (image.fallbackReason == 'NO_COVERAGE' && actualKey == 'unwise')) {
-          await _writeJson(key, data);
-        }
-        if (actualKey.isNotEmpty && actualKey != providerKey) {
-          await _writeJson(cacheKey(actualKey), {...data, 'fallback': false, 'reason': null, 'message': null});
-        }
-        return image;
+        return SkyImage(
+          bytes: Uint8List.fromList(resp.data!),
+          providerKey: h.value('x-provider') ?? providerKey ?? '',
+          providerName: h.value('x-provider-name') ?? '',
+          credit: h.value('x-credit') ?? '',
+          fallbackUsed: h.value('x-fallback-used') == 'true',
+          fallbackReason: h.value('x-fallback-reason'),
+          fallbackMessage: h.value('x-fallback-message'),
+        );
       });
-
-  SkyImage _decodeField(Map<String, dynamic> j) => SkyImage(
-        bytes: base64Decode(j['bytes'] as String),
-        providerKey: j['provider'] as String,
-        providerName: j['name'] as String,
-        credit: j['credit'] as String,
-        fallbackUsed: j['fallback'] as bool,
-        fallbackReason: j['reason'] as String?,
-        fallbackMessage: j['message'] as String?,
-      );
 
   /// Markers for the field. [aspect] = image height / width.
   Future<LandmarkField> landmarks(SolveResult pointing,
@@ -172,7 +110,7 @@ class ApiClient {
   Future<LandmarkDetail> landmarkDetail(String id,
           {String? providerKey, String view = 'auto', CancelToken? cancelToken}) =>
       _guard(() async {
-        final key = jsonEncode(['detail-v2', _server, id, view, providerKey]);
+        final key = jsonEncode(['detail-v1', _server, id, view, providerKey]);
         final cached = await _cache.read(key);
         if (cached != null) {
           try {
@@ -198,7 +136,7 @@ class ApiClient {
         // Reuse auto's result when the screen switches to its resolved source.
         if (view == 'auto') {
           await _cache.write(
-            jsonEncode(['detail-v2', _server, id, detail.imageSource, detail.surveyKey ?? providerKey]),
+            jsonEncode(['detail-v1', _server, id, detail.imageSource, providerKey]),
             utf8.encode(jsonEncode(j)),
           );
         }
@@ -209,7 +147,6 @@ class ApiClient {
         image: base64Decode(j['image_jpeg_base64'] as String),
         imageSource: (j['image_source'] ?? '') as String,
         credit: (j['credit'] ?? '') as String,
-        surveyKey: j['survey_key'] as String?,
         caption: (j['caption'] ?? '') as String,
         fovDeg: (j['fov'] as num?)?.toDouble(),
         availableViews: (j['available_views'] as List?)?.map((e) => e as String).toList(),

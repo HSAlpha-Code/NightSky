@@ -9,7 +9,6 @@ import '../widgets/landmark_overlay.dart';
 import '../widgets/magic_reveal.dart';
 import '../widgets/provider_picker.dart';
 import '../widgets/result_widgets.dart';
-import '../widgets/survey_credit.dart';
 import 'landmark_detail_screen.dart';
 
 class ResultScreen extends ConsumerStatefulWidget {
@@ -219,14 +218,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
           ),
         ),
       ),
-      if (s.skyImage != null) ...[
-        if (_split < 1 && s.skyImage!.credit.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: SurveyCredit(s.skyImage!.credit),
-          ),
-        _compareSlider(),
-      ],
+      if (s.skyImage != null) _compareSlider(),
     ]);
   }
 

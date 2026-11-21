@@ -39,20 +39,16 @@ class SkyProviderInfo {
 }
 
 class ProviderCatalog {
-  const ProviderCatalog(this.defaultKey, this.providers, [this.uncoveredStars = const {}]);
+  const ProviderCatalog(this.defaultKey, this.providers);
 
   final String defaultKey;
   final List<SkyProviderInfo> providers;
-  final Map<String, Set<String>> uncoveredStars;
 
   factory ProviderCatalog.fromJson(Map<String, dynamic> j) => ProviderCatalog(
         j['default'] as String,
         (j['providers'] as List)
             .map((p) => SkyProviderInfo.fromJson(p as Map<String, dynamic>))
             .toList(),
-        (j['uncovered_stars'] as Map<String, dynamic>? ?? {}).map(
-          (key, ids) => MapEntry(key, (ids as List).cast<String>().toSet()),
-        ),
       );
 }
 
@@ -193,12 +189,10 @@ class LandmarkDetail {
     this.caption = '',
     this.fovDeg,
     this.availableViews,
-    this.surveyKey,
   });
 
   final Uint8List image;
   final String imageSource; // "jwst" | "hst" | "survey"
-  final String? surveyKey;
   final String credit;
   final String caption;
   final double? fovDeg;

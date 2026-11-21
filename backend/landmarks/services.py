@@ -8,8 +8,9 @@ from django.conf import settings
 from django.core.cache import cache
 
 from config.errors import NO_COVERAGE, NOT_FOUND, ApiError
-from providers.legacy_viewer import DR10, UNWISE
-from providers.registry import get_provider
+from providers.base import ProviderError
+from providers.hips2fits import Hips2FitsProvider
+from providers.registry import MIRROR, get_provider
 from providers.services import get_sky_image
 
 from . import mast, mosaic, tone
@@ -19,12 +20,26 @@ log = logging.getLogger(__name__)
 
 DETAIL_SIZE = 1200            # px, square survey close-up
 DETAIL_MIN_FOV = 0.08         # degrees; tight cutout around small objects
-DETAIL_STAR_FOV = 10 / 60     # ten arcminutes, common field for optical/infrared comparison
+DETAIL_STAR_FOV = 0.5         # faint stars; brighter ones get a wider field:
+STAR_FOV_BY_MAG = ((0.0, 2.0), (1.0, 1.5), (2.0, 1.0), (4.0, 0.75))  # (max magnitude, deg)
 MOSAIC_SIZE = 1000            # px, square Hubble/JWST mosaic
 MOSAIC_MIN_FOV = 0.03         # never zoom in further than ~2'
 MOSAIC_MIN_SEARCH = 0.15      # look this far around the object for neighbouring frames
 MOSAIC_MAX_FOV = 1.0
 MISSION_CACHE_TTL = 24 * 3600
+
+# Internal-only unsaturated infrared colour fallback used solely under space-telescope mosaics
+# when optical DSS2 plates saturate to pure white on bright nebula cores (e.g. M42 Trapezium).
+# Not exposed as a selectable survey provider.
+_UNSATURATED_MOSAIC_BG = Hips2FitsProvider(
+    "2mass_color",
+    "CDS/P/2MASS/color",
+    "2MASS Color",
+    "",
+    "near-infrared",
+    mirror=MIRROR and f"{MIRROR}/2MASSColor",
+)
+
 
 def landmarks_in_field(ra, dec, fov, rotation=0.0, aspect=4 / 3, limit=None) -> dict:
     limit = limit or settings.LANDMARK_MAX_MARKERS
@@ -56,12 +71,13 @@ class Detail:
     view: str                # the view that was asked for
     fov_deg: float
     available_views: list[str] | None = None
-    survey_key: str | None = None
 
 
 def detail_fov(lm) -> float:
     if lm.kind == "star":
-        return DETAIL_STAR_FOV
+        # Bright stars flood a tight field with their glare, so show them wider.
+        mag = lm.magnitude if lm.magnitude is not None else 99.0
+        return next((fov for limit, fov in STAR_FOV_BY_MAG if mag <= limit), DETAIL_STAR_FOV)
     return max(DETAIL_MIN_FOV, min(5.0, (lm.size_arcmin or 3) / 60 * 1.6))
 
 
@@ -116,13 +132,16 @@ def _resolve_detail_provider(provider_key: str | None, *, strict: bool) -> str:
 def _survey(lm, provider_key: str, view: str,
             available_views: list[str] | None = None) -> Detail:
     fov = detail_fov(lm)
-    try:
-        sky = get_sky_image(lm.ra % 360, lm.dec, fov, 0.0, provider_key, DETAIL_SIZE,
-                            DETAIL_SIZE, allow_fallback=False)
-    except ApiError as exc:
-        if view != "auto" or provider_key != DR10.key or exc.code != NO_COVERAGE:
-            raise
-        return _survey(lm, UNWISE.key, view, available_views)
+    sky = get_sky_image(
+        lm.ra % 360,
+        lm.dec,
+        fov,
+        0.0,
+        provider_key,
+        DETAIL_SIZE,
+        DETAIL_SIZE,
+        allow_fallback=False,
+    )
     image, tamed = tone.tame_jpeg(sky.data)
     return Detail(
         lm.to_dict(),
@@ -133,25 +152,35 @@ def _survey(lm, provider_key: str, view: str,
         view,
         fov,
         available_views,
-        provider_key,
     )
 
 
 def _background(ra, dec, fov, provider_key: str) -> tuple[bytes | None, str]:
-    """Prefer the requested survey, then the least saturated available background."""
+    """Survey colour under a mosaic. Uses the detail survey unless its core is burnt out to
+    solid white (e.g. DSS2 on M42's Trapezium); then falls back to unsaturated 2MASS colour."""
     best, best_burnt = (None, ""), 2.0
-    for key in dict.fromkeys((provider_key, UNWISE.key)):
-        try:
-            sky = get_sky_image(ra, dec, fov, 0.0, key, MOSAIC_SIZE, MOSAIC_SIZE,
-                                allow_fallback=False)
-        except ApiError as exc:
-            log.info("Mosaic background %s unavailable: %s", key, exc.message)
-            continue
+    try:
+        sky = get_sky_image(ra, dec, fov, 0.0, provider_key, MOSAIC_SIZE, MOSAIC_SIZE,
+                            allow_fallback=False)
         burnt = tone.burnt_fraction(sky.data)
-        if burnt < best_burnt:
-            best, best_burnt = (sky.data, sky.provider.name), burnt
         if burnt <= tone.BURNT_FRACTION:
-            break
+            return sky.data, sky.provider.name
+        best, best_burnt = (sky.data, sky.provider.name), burnt
+    except ApiError as exc:
+        log.info("survey %s unavailable for mosaic background: %s", provider_key, exc.message)
+
+    try:
+        ir_data = _UNSATURATED_MOSAIC_BG.fetch_cutout(ra, dec, fov, 0.0, MOSAIC_SIZE, MOSAIC_SIZE)
+        burnt = tone.burnt_fraction(ir_data)
+        if burnt <= tone.BURNT_FRACTION:
+            return ir_data, _UNSATURATED_MOSAIC_BG.name
+        if burnt < best_burnt:
+            best, best_burnt = (ir_data, _UNSATURATED_MOSAIC_BG.name), burnt
+    except ProviderError as exc:
+        log.info("unsaturated mosaic background unavailable: %s", exc)
+
+    log.info("mosaic backgrounds all burnt out; least bad: %s (%.0f%%)", best[1],
+             best_burnt * 100)
     return best
 
 
@@ -177,14 +206,11 @@ def _space_telescope(lm, mission: str, provider_key: str, view: str,
                        f"imaged · {fov * 60:.0f}′ field, {colour}", tamed or tamed_out)
     credit = (f"{name} (NASA/ESA/CSA) via ESA ESASky HiPS; "
               f"colour: {survey_name or 'none'}")
-    for provider in (DR10, UNWISE):
-        if provider.name == survey_name:
-            credit += f" · {provider.credit}"
     return Detail(lm.to_dict(), image, mission, credit, caption, view, fov)
 
 
 def _detail_cache_key(landmark_id: str, provider_key: str, view: str) -> str:
-    return "lmdetail8:" + hashlib.sha1(f"{landmark_id}|{provider_key}|{view}".encode()).hexdigest()
+    return "lmdetail7:" + hashlib.sha1(f"{landmark_id}|{provider_key}|{view}".encode()).hexdigest()
 
 
 def landmark_detail(landmark_id: str, provider_key: str | None = None,
@@ -256,7 +282,7 @@ def landmark_detail(landmark_id: str, provider_key: str | None = None,
     # Seed the resolved source's own cache entry so switching to that chip is instantaneous.
     resolved_view = detail.image_source
     cache.set(
-        _detail_cache_key(lm.id, detail.survey_key or eff_provider, resolved_view),
+        _detail_cache_key(lm.id, eff_provider, resolved_view),
         replace(detail, view=resolved_view),
     )
     return detail

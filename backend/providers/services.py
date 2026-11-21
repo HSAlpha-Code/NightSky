@@ -8,7 +8,7 @@ from django.core.cache import cache, caches
 
 from config.errors import NO_COVERAGE, PROVIDER_UNAVAILABLE, ApiError
 
-from .base import ImageProvider, NoCoverageError, ProviderError
+from .base import ImageProvider, ProviderError
 from .registry import fallback_candidates, get_provider
 
 log = logging.getLogger(__name__)
@@ -25,8 +25,8 @@ class SkyImage:
 
 
 def cache_key(provider_key, ra, dec, fov, rotation, width, height) -> str:
-    """Sub-milliarcsecond coordinate precision keeps narrow fields distinct."""
-    raw = (f"{provider_key}|{ra % 360:.7f}|{dec:.7f}|{fov:.7f}|{rotation % 360:.4f}"
+    """Rounded so near-identical requests share an entry (~0.001° ≈ 3.6")."""
+    raw = (f"{provider_key}|{ra % 360:.3f}|{dec:.3f}|{fov:.3f}|{rotation % 360:.1f}"
            f"|{int(width)}x{int(height)}")
     return "skyimg:" + hashlib.sha1(raw.encode()).hexdigest()
 
@@ -46,19 +46,14 @@ def _fetch(provider: ImageProvider, ra, dec, fov, rotation, width, height) -> by
     data = image_cache.get(key)
     if data is not None:
         return data
-    if cache.get(key + ":missing"):
-        raise NoCoverageError(f"{provider.name} has no image at the target")
     if cache.get(_down_key(provider)):
         raise ProviderError(f"{provider.name} recently failed; skipping for now")
     try:
         data = provider.fetch_cutout(ra, dec, fov, rotation, width, height)
-    except NoCoverageError:
-        cache.set(key + ":missing", True, 7 * 86400)
-        raise
     except ProviderError:
         cache.set(_down_key(provider), True, settings.PROVIDER_DOWN_SECONDS)
         raise
-    image_cache.set(key, data, 30 * 86400)
+    image_cache.set(key, data)
     return data
 
 
@@ -74,8 +69,6 @@ def get_sky_image(ra: float, dec: float, fov: float, rotation: float = 0.0,
     if requested.supports(ra, dec, fov):
         try:
             return SkyImage(_fetch(requested, *args), requested, requested)
-        except NoCoverageError as exc:
-            reason, message = NO_COVERAGE, str(exc)
         except ProviderError as exc:
             log.warning("provider %s failed: %s", requested.key, exc)
             reason = PROVIDER_UNAVAILABLE

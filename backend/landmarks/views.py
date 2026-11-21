@@ -30,7 +30,6 @@ def landmark_detail_view(request):
         "landmark": detail.landmark,
         "view": detail.view,
         "image_source": detail.image_source,
-        "survey_key": detail.survey_key,
         "available_views": detail.available_views,
         "credit": detail.credit,
         "caption": detail.caption,

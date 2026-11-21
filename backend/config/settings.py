@@ -165,10 +165,7 @@ HTTP_TIMEOUT_SECONDS = float(env("HTTP_TIMEOUT_SECONDS", "25"))
 HTTP_CONNECT_TIMEOUT_SECONDS = float(env("HTTP_CONNECT_TIMEOUT_SECONDS", "5"))
 HTTP_RETRIES = int(env("HTTP_RETRIES", "1"))
 
-DEFAULT_PROVIDER = env("DEFAULT_PROVIDER", "desi_dr10")
-if DEFAULT_PROVIDER == "dss2_color":  # existing installations
-    DEFAULT_PROVIDER = "desi_dr10"
-LEGACY_CUTOUT_URL = env("LEGACY_CUTOUT_URL", "https://www.legacysurvey.org/viewer/jpeg-cutout")
+DEFAULT_PROVIDER = env("DEFAULT_PROVIDER", "dss2_color")
 HIPS2FITS_URL = env("HIPS2FITS_URL", "https://alasky.cds.unistra.fr/hips-image-services/hips2fits")
 # Copies of DSS2/2MASS/AllWISE HiPS tiles outside CDS; rendered locally if hips2fits is unreachable.
 HIPS_MIRROR_URL = env("HIPS_MIRROR_URL", "https://skies.esac.esa.int")

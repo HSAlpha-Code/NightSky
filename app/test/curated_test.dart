@@ -346,21 +346,10 @@ void main() {
       await leave(tester);
     });
 
-    testWidgets('star opens its telescope photo and respects a survey selection', (tester) async {
-      await open(tester, alnilam, [alnilam.id]);
-      expect(find.byType(CuratedViewer), findsOneWidget);
-      expect(find.text('Telescope photo'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'unWISE'));
-      await settle(tester);
-      expect(find.byType(CuratedViewer), findsNothing);
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'unWISE')).selected, isTrue);
-      await leave(tester);
-    });
-
     testWidgets('hidden for a body without highlights', (tester) async {
       await open(tester, alnilam, ['NGC1976']);
       expect(find.text(curatedSourceLabel), findsNothing);
-      expect(find.text('DESI Legacy DR10'), findsOneWidget);
+      expect(find.text('DSS2 Color'), findsOneWidget);
       expect(find.text('Webb'), findsNothing);
       expect(find.text('Hubble'), findsNothing);
       await leave(tester);

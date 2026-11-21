@@ -1,13 +1,26 @@
-"""Registered survey cutouts and the wide-field NASA panorama."""
+"""Provider registry.
+
+Only distinct, reliable all-sky optical surveys are exposed:
+- DSS2 Color: sharp across both wide camera fields and star/object close-ups.
+- NASA Deep Star Maps 2020: local wide-field star map (FOV >= 5 deg).
+"""
 from django.conf import settings
 
 from .base import ImageProvider
-from .legacy_viewer import DR10, UNWISE
+from .hips2fits import Hips2FitsProvider
 from .nasa_starmap import NasaStarMapProvider
 
+MIRROR = settings.HIPS_MIRROR_URL.rstrip("/")  # ESA ESASky copy of the CDS surveys ("" = off)
+
 PROVIDERS: list[ImageProvider] = [
-    DR10,
-    UNWISE,
+    Hips2FitsProvider(
+        "dss2_color",
+        "CDS/P/DSS2/color",
+        "DSS2 Color",
+        "Digitized Sky Survey 2 colour composite. Sharp for both wide fields and star close-ups.",
+        "optical",
+        mirror=MIRROR and f"{MIRROR}/DSSColor",
+    ),
     NasaStarMapProvider(),
 ]
 
@@ -18,8 +31,7 @@ def get_provider(key: str | None) -> ImageProvider | None:
     # Older clients may still send this key; never request the unlicensed survey.
     if key == "skyview_mellinger":
         key = "nasa_starmap_2020"
-    key = key or settings.DEFAULT_PROVIDER
-    return _BY_KEY.get("desi_dr10" if key == "dss2_color" else key)
+    return _BY_KEY.get(key or settings.DEFAULT_PROVIDER)
 
 
 def all_providers() -> list[ImageProvider]:

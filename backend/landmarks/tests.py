@@ -261,7 +261,7 @@ class EndpointTests(SimpleTestCase):
         sky.return_value.data = _jpeg()
         locate.side_effect = lambda mission, *a: (83.8, -5.4, 0.2) if mission == "jwst" else None
         render.return_value = mosaic.Mosaic(_jpeg(), ["JWST NIRCam"], 0.4)
-        resp = self.client.get("/api/landmark-detail", {"id": "NGC1976", "provider": "desi_dr10"})
+        resp = self.client.get("/api/landmark-detail", {"id": "NGC1976", "provider": "dss2_color"})
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual((body["image_source"], body["view"]), ("jwst", "auto"))
@@ -282,7 +282,7 @@ class EndpointTests(SimpleTestCase):
     ):
         cache.set("mast:NGC1976", {"jpeg_uri": "mast:m42.jpg"})
         sky.return_value.data = _jpeg()
-        sky.return_value.provider.name = "DESI Legacy DR10"
+        sky.return_value.provider.name = "DSS2 Color"
         locate.side_effect = lambda mission, *a: (83.8, -5.4, 0.15) if mission == "hst" else None
         render.return_value = mosaic.Mosaic(_jpeg(), ["Hubble ACS"], 0.55)
         resp = self.client.get(
@@ -293,7 +293,7 @@ class EndpointTests(SimpleTestCase):
         body = resp.json()
         self.assertEqual(body["image_source"], "hst")
         self.assertEqual(body["available_views"], ["hst", "survey"])
-        self.assertEqual(sky.call_args.args[4], "desi_dr10")
+        self.assertEqual(sky.call_args.args[4], "dss2_color")
 
     @patch("landmarks.mosaic.locate", return_value=None)
     def test_forced_view_without_coverage_is_no_coverage(self, _):
@@ -319,24 +319,24 @@ class EndpointTests(SimpleTestCase):
     def test_survey_view_skips_telescopes(self, locate, sky):
         sky.return_value.data = _jpeg()
         sky.return_value.provider.credit = "DSS2"
-        sky.return_value.provider.name = "DESI Legacy DR10"
+        sky.return_value.provider.name = "DSS2 Color"
         resp = self.client.get("/api/landmark-detail",
-                               {"id": "NGC1976", "view": "survey", "provider": "desi_dr10"})
+                               {"id": "NGC1976", "view": "survey", "provider": "dss2_color"})
         self.assertEqual(resp.json()["image_source"], "survey")
         locate.assert_not_called()
-        self.assertEqual(sky.call_args.args[4], "desi_dr10")
+        self.assertEqual(sky.call_args.args[4], "dss2_color")
 
     @patch("landmarks.services.get_sky_image")
     def test_detail_falls_back_to_survey_cutout(self, sky):
         cache.set("mast:NGC2068", mast.NO_PREVIEW)
         sky.return_value.data = _jpeg()
-        sky.return_value.provider.credit = "DESI Legacy DR10 via CDS hips2fits"
-        sky.return_value.provider.name = "DESI Legacy DR10"
-        resp = self.client.get("/api/landmark-detail", {"id": "NGC2068", "provider": "desi_dr10"})
+        sky.return_value.provider.credit = "DSS2 Color via CDS hips2fits"
+        sky.return_value.provider.name = "DSS2 Color"
+        resp = self.client.get("/api/landmark-detail", {"id": "NGC2068", "provider": "dss2_color"})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["image_source"], "survey")
         args = sky.call_args.args
-        self.assertEqual(args[4], "desi_dr10")                 # the user's provider
+        self.assertEqual(args[4], "dss2_color")                 # the user's provider
         self.assertAlmostEqual(args[2], 0.12)                  # tight field: 4.5' x 1.6
 
     def test_unknown_landmark(self):
@@ -425,24 +425,28 @@ class ToneTests(SimpleTestCase):
 
 
 class DetailFieldTests(SimpleTestCase):
-    def test_stars_use_comparable_ten_arcminute_fields(self):
+    def test_bright_stars_get_a_wider_field(self):
         cat = small_catalog()
-        for id in ("HIP27989", "HIP26311"):
-            self.assertAlmostEqual(services.detail_fov(cat.get(id)) * 60, 10)
+        betelgeuse, alnilam = cat.get("HIP27989"), cat.get("HIP26311")
+        faint = parse_iau_stars(STARS)[2]                     # magnitude 11.95
+        self.assertEqual(services.detail_fov(betelgeuse), 1.5)   # mag 0.45
+        self.assertEqual(services.detail_fov(alnilam), 1.0)      # mag 1.69
+        self.assertEqual(services.detail_fov(faint), services.DETAIL_STAR_FOV)
 
+    @patch.object(services._UNSATURATED_MOSAIC_BG, "fetch_cutout")
     @patch("landmarks.services.get_sky_image")
-    def test_burnt_out_background_falls_back_to_unsaturated_ir(self, sky):
+    def test_burnt_out_background_falls_back_to_unsaturated_ir(self, sky, ir_cutout):
         white = ToneTests._encode(None, np.full((60, 60, 3), 235))
         ok = ToneTests._encode(None, np.random.default_rng(2).integers(0, 80, (60, 60, 3)))
 
         result = type("R", (), {})()
         result.data = white
-        result.provider = type("P", (), {"name": "DESI Legacy DR10"})()
-        infrared = type("R", (), {"data": ok, "provider": services.UNWISE})()
-        sky.side_effect = [result, infrared]
+        result.provider = type("P", (), {"name": "DSS2 Color"})()
+        sky.return_value = result
+        ir_cutout.return_value = ok
 
-        data, name = services._background(83.8, -5.4, 0.2, "desi_dr10")
-        self.assertEqual(name, "unWISE")
+        data, name = services._background(83.8, -5.4, 0.2, "dss2_color")
+        self.assertEqual(name, "2MASS Color")
         self.assertIs(data, ok)
 
 

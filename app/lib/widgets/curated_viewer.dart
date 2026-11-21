@@ -133,18 +133,11 @@ class _CuratedViewerState extends State<CuratedViewer> {
   }
 }
 
-class _CuratedImage extends StatefulWidget {
+class _CuratedImage extends StatelessWidget {
   const _CuratedImage({super.key, required this.url, required this.label});
 
   final String url;
   final String label;
-
-  @override
-  State<_CuratedImage> createState() => _CuratedImageState();
-}
-
-class _CuratedImageState extends State<_CuratedImage> {
-  int _attempt = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -152,22 +145,17 @@ class _CuratedImageState extends State<_CuratedImage> {
       color: Colors.black,
       child: Semantics(
         image: true,
-        label: widget.label,
+        label: label,
         child: Image(
-          key: ValueKey(_attempt),
-          image: CachedRemoteImage(widget.url),
+          image: CachedRemoteImage(url),
           fit: BoxFit.contain,
           gaplessPlayback: true,
           frameBuilder: (context, child, frame, synchronous) {
             if (synchronous || frame != null) return child;
             return const Center(child: CircularProgressIndicator());
           },
-          errorBuilder: (context, error, _) => Center(
-            child: OutlinedButton.icon(
-              onPressed: () => setState(() => _attempt++),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry photo'),
-            ),
+          errorBuilder: (context, error, _) => const Center(
+            child: Icon(Icons.image_not_supported_outlined, size: 48, color: Colors.white54),
           ),
         ),
       ),

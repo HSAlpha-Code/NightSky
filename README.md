@@ -80,17 +80,14 @@ Highlights, or a close-up from Hubble, JWST or any survey.
 ### Image sources
 | Key | Source | Coverage |
 |---|---|---|
-| `desi_dr10` (default) | DESI Legacy DR10 optical (DECam) | DR10 South imaging footprint |
-| `unwise` | unWISE W1/W2 mid-infrared, NEO7 | All-sky |
+| `dss2_color` (default) | DSS2 colour, CDS hips2fits + ESA mirror | All-sky (field & close-ups) |
 | `nasa_starmap_2020` | NASA Deep Star Maps 2020, locally rendered | All-sky (wide fields >= 5 degrees) |
 
 To add a source, subclass `ImageProvider` in `backend/providers/` (see `base.py`), then add one
 line to `PROVIDERS` in `providers/registry.py`. The app builds its pickers from `GET /api/providers`.
 
 ### Curated Cosmic Highlights
-Licensed telescope photos of named double stars open first when available. Survey fields for stars span ten arcminutes. Android keeps recently viewed images in a persistent 256 MiB LRU cache.
-
-Hand-picked images with captions, credits and source links, shown in a landmark's detail
+Hand-picked NASA/ESA images with captions, credits and source links, shown in a landmark's detail
 view for objects that have them. They are managed with the local curator tool
 (`local_tools/curator/README.md`, needs `ENABLE_CURATOR=1`) and shipped as a read-only bundle in
 `backend/curated_bundle/`. Publish new ones by exporting, committing and pushing.
@@ -213,8 +210,8 @@ The solar-system explorer projects heliocentric positions onto the J2000 eclipti
 - **Solar System & geomagnetism**: Planetary Keplerian elements from NASA JPL (Standish 1992);
   lunar periodic theory from Meeus (*Astronomical Algorithms*, Ch. 47); offline geomagnetic
   declination from **NOAA/NCEI WMM-2025** (public domain).
-- **Online survey cutouts & space-telescope mosaics**: Legacy Surveys / D. Lang (Perimeter Institute) and
-  unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute), [CC BY 4.0](https://www.legacysurvey.org/acknowledgment/); Hubble and JWST data (NASA/ESA/CSA) via ESA ESASky and MAST.
+- **Online survey cutouts & space-telescope mosaics**: DSS2, 2MASS, AllWISE and Pan-STARRS via CDS
+  hips2fits, NASA SkyView and STScI; Hubble and JWST data (NASA/ESA/CSA) via ESA ESASky and MAST.
   Full per-asset details are recorded in `app/assets/sky/SOURCES.md`.
 
 Optional packs are delivered directly from the public GitHub release:

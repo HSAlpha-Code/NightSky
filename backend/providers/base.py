@@ -6,10 +6,6 @@ class ProviderError(Exception):
     """Provider failed to deliver an image (network, service down, bad response)."""
 
 
-class NoCoverageError(ProviderError):
-    """No observation covers this target in the requested survey."""
-
-
 class ImageProvider(ABC):
     key: str = ""            # stable id used by the API, e.g. "dss2_color"
     name: str = ""           # human readable
