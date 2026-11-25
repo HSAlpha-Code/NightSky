@@ -13,8 +13,10 @@ import kotlin.math.abs
 fun main() {
     TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
     Locale.setDefault(Locale.UK)
+    fun status(utc: String, lat: Double, lon: Double) =
+        DarkWindow.forecast(Instant.parse(utc).toEpochMilli(), lat, lon)
     fun forecast(utc: String, lat: Double, lon: Double) =
-        DarkWindow.describe(Instant.parse(utc).toEpochMilli(), lat, lon)
+        status(utc, lat, lon).text
 
     // https://www.timeanddate.com/sun/uk/london?month=3&year=2026
     // Check both endpoints in elapsed time, including the spring-forward night.
@@ -41,4 +43,8 @@ fun main() {
     check(forecast("2026-06-21T12:00:00Z", -90.0, 0.0).startsWith("Astronomical darkness for"))
     check(forecast("2051-01-01T00:00:00Z", 0.0, 0.0).startsWith("Available for"))
     check(forecast("2026-03-20T12:00:00Z", Double.NaN, 0.0).startsWith("Choose a location"))
+    check(status("2026-03-20T12:00:00Z", 51.508, -0.128).state == DarkWindow.State.UPCOMING)
+    check(status("2026-03-20T23:00:00Z", 51.508, -0.128).state == DarkWindow.State.DARK)
+    check(status("2026-06-21T12:00:00Z", 78.22, 15.65).state == DarkWindow.State.NO_DARKNESS)
+    check(status("2051-01-01T00:00:00Z", 0.0, 0.0).state == DarkWindow.State.UNAVAILABLE)
 }

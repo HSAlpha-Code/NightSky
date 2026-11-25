@@ -107,23 +107,31 @@ internal object Observing {
         val settings = JSONObject(c.getSharedPreferences("night_sky", Context.MODE_PRIVATE).getString("settings", null) ?: "{}")
         val moon = provider == MoonWidget::class.java
         val dark = provider == DarknessWidget::class.java
-        val title = if (dark) "Astronomical darkness" else if (moon) "Moon phase" else "Next observing event"
-        val text = if (dark) {
+        val nightVision = settings.optBoolean("nightVision")
+        val art = ObservingWidgetArt(nightVision)
+        val view = RemoteViews(c.packageName, R.layout.observing_widget)
+        if (dark) {
             val lat = settings.optDouble("manualLatitude")
             val lon = settings.optDouble("manualLongitude")
-            if (!lat.isFinite() || !lon.isFinite()) "Set a location in Sky View"
-            else DarkWindow.describe(now, lat, lon)
+            val forecast = if (!lat.isFinite() || !lon.isFinite()) {
+                DarkWindow.Forecast("Set a location in Sky View", DarkWindow.State.UNAVAILABLE)
+            } else {
+                DarkWindow.forecast(now, lat, lon)
+            }
+            view.setTextViewText(R.id.widget_title, "Astronomical darkness")
+            view.setTextViewText(R.id.widget_text, forecast.text)
+            view.setImageViewBitmap(R.id.widget_visual, art.darkness(forecast.state))
         } else {
-            calendarWidgetText(events(c), now, moon)
+            val content = calendarWidgetContent(events(c), now, moon)
+            view.setTextViewText(R.id.widget_title, content.title)
+            view.setTextViewText(R.id.widget_text, content.detail)
+            view.setImageViewBitmap(R.id.widget_visual, art.calendar(content))
         }
-        val view = RemoteViews(c.packageName, R.layout.observing_widget)
-        view.setTextViewText(R.id.widget_title, title)
-        view.setTextViewText(R.id.widget_text, text)
-        if (settings.optBoolean("nightVision")) {
+        if (nightVision) {
             for (id in listOf(R.id.widget_title, R.id.widget_text)) view.setTextColor(id, 0xffff6666.toInt())
         } else {
-            view.setTextColor(R.id.widget_title, 0xffbcc6ff.toInt())
-            view.setTextColor(R.id.widget_text, android.graphics.Color.WHITE)
+            view.setTextColor(R.id.widget_title, android.graphics.Color.WHITE)
+            view.setTextColor(R.id.widget_text, 0xffbcc6ff.toInt())
         }
         view.setOnClickPendingIntent(R.id.widget_root, destination(c, if (dark) "sky" else if (moon) "moon" else "events"))
         AppWidgetManager.getInstance(c).updateAppWidget(ids, view)

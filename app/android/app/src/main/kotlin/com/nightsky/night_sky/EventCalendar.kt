@@ -17,21 +17,50 @@ internal data class ObservingEvent(val id: String, val title: String, val utc: L
 internal fun localStamp(time: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
 
-internal fun calendarWidgetText(events: List<ObservingEvent>, now: Long, moon: Boolean): String {
+internal data class CalendarWidgetContent(
+    val title: String,
+    val detail: String,
+    val moonCycle: Double? = null,
+    val meteor: Boolean = false,
+)
+
+// Fraction of a lunar cycle since new moon, using the bundled phase times.
+private fun phasePoint(kind: String): Double = when (kind) {
+    "new" -> 0.0
+    "first" -> 0.25
+    "full" -> 0.5
+    "last" -> 0.75
+    else -> error("Unknown lunar phase: $kind")
+}
+
+internal fun calendarWidgetContent(
+    events: List<ObservingEvent>,
+    now: Long,
+    moon: Boolean,
+): CalendarWidgetContent {
+    val title = if (moon) "Moon phase" else "Next observing event"
     val next = events.firstOrNull { it.utc > now && (!moon || it.kind != "shower") }
-    if (next == null || now < events.first().utc) return "Outside bundled calendar"
+    if (next == null || now < events.first().utc) {
+        return CalendarWidgetContent(title, "Outside bundled calendar")
+    }
     if (!moon) {
-        val prefix = if (next.kind == "shower") "Approx. " else ""
-        return "${next.title}\n$prefix${localStamp(next.utc)}"
+        return if (next.kind == "shower") {
+            CalendarWidgetContent(next.title, "Approx. ${localStamp(next.utc)}", meteor = true)
+        } else {
+            CalendarWidgetContent(next.title, localStamp(next.utc), moonCycle = phasePoint(next.kind))
+        }
     }
     val previous = events.lastOrNull { it.kind != "shower" && it.utc <= now }
-        ?: return "Outside bundled lunar calendar"
+        ?: return CalendarWidgetContent(title, "Outside bundled lunar calendar")
+    val elapsed = now - previous.utc
     val phase = when {
-        now - previous.utc < 60_000L -> previous.title
+        elapsed < 60_000L -> previous.title
         next.kind == "first" -> "Waxing crescent"
         next.kind == "full" -> "Waxing gibbous"
         next.kind == "last" -> "Waning gibbous"
         else -> "Waning crescent"
     }
-    return "$phase\nNext: ${next.title} · ${localStamp(next.utc)}"
+    val progress = elapsed.toDouble() / (next.utc - previous.utc)
+    val cycle = phasePoint(previous.kind) + 0.25 * progress
+    return CalendarWidgetContent(phase, "Next: ${next.title} · ${localStamp(next.utc)}", cycle)
 }
