@@ -1,0 +1,8 @@
+/target/
+/.venv/
+/local/
+/vercel-assets.tar
+/.vercel/
+/__pycache__/
+!/tools/
+/tools/__pycache__/

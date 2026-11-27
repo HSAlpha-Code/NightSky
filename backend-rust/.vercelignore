@@ -1,0 +1,7 @@
+target/
+.venv/
+.vercel/
+local/
+tests/
+tools/
+vercel-assets.tar
