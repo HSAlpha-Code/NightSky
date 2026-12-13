@@ -42,8 +42,8 @@ DEBUG = env_bool("DJANGO_DEBUG", not ON_VERCEL)
 ALLOWED_HOSTS = [h.strip() for h in
                  env("DJANGO_ALLOWED_HOSTS", "*" if DEBUG else ".vercel.app").split(",")
                  if h.strip()]
-if ON_VERCEL and not DEBUG and SECRET_KEY.startswith("dev-insecure"):
-    raise RuntimeError("Set the DJANGO_SECRET_KEY environment variable in Vercel.")
+if not DEBUG and (SECRET_KEY.strip() in ("", "change-me") or SECRET_KEY.startswith("dev-insecure")):
+    raise RuntimeError("Set a private DJANGO_SECRET_KEY before starting with DJANGO_DEBUG=0.")
 if not DEBUG:
     # HTTPS-only API. Vercel terminates TLS and redirects HTTP itself, so no SSL redirect here.
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -96,6 +96,12 @@ CORS_ALLOW_ALL_ORIGINS = env_bool("CORS_ALLOW_ALL_ORIGINS", True)
 CORS_EXPOSE_HEADERS = ["X-Provider", "X-Provider-Name", "X-Credit", "X-Fallback-Used",
                        "X-Fallback-Reason", "X-Fallback-Message"]
 
+# A direct server has no trusted forwarding hops. DRF's None default would
+# identify clients by the entire forwarded header even for direct requests.
+_proxy_count = int(env("THROTTLE_NUM_PROXIES", "1" if ON_VERCEL else "0"))
+if _proxy_count < 0:
+    raise RuntimeError("THROTTLE_NUM_PROXIES cannot be negative.")
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
@@ -108,9 +114,7 @@ REST_FRAMEWORK = {
         # sky-image, solve and landmark-detail: expensive renders / upstream fan-out.
         "heavy": env("THROTTLE_RATE_HEAVY", "20/min"),
     },
-    # Vercel sets X-Forwarded-For to the real client IP; without a trusted proxy count the
-    # header is client-controlled and would let callers dodge the limit.
-    "NUM_PROXIES": 1 if ON_VERCEL else None,
+    "NUM_PROXIES": _proxy_count,
 }
 
 # Uploaded photos (downscaled on the phone to ~1600px) stay well below this. Vercel rejects

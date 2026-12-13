@@ -97,37 +97,36 @@ class SessionNotifier extends Notifier<SessionState> {
   CaptureMetadata? _meta;
   Uint8List? _raw;
   int _run = 0; // ignore results from superseded runs
+  CancelToken? _solveCancel;
   CancelToken? _imageCancel;
   CancelToken? _landmarkCancel;
   Timer? _landmarkTimer;
-  bool _disposed = false;
 
   @override
   SessionState build() {
-    ref.onDispose(() {
-      _disposed = true;
-      _imageCancel?.cancel();
-      _landmarkCancel?.cancel();
-      _landmarkTimer?.cancel();
-    });
+    ref.onDispose(_cancelCapture);
     return const SessionState();
   }
 
   ApiClient get _api => ref.read(apiClientProvider);
 
   Future<void> start(Uint8List rawPhoto, CaptureMetadata meta) async {
+    final api = _api;
+    _cancelCapture();
     _raw = rawPhoto;
     _meta = meta;
-    final run = ++_run;
+    final run = _run;
     state = const SessionState(stage: Stage.preparing);
     try {
       final photo = await compute(preparePhotoIsolate, rawPhoto);
       if (run != _run) return;
       state = state.copyWith(stage: Stage.solving, photo: photo);
-      final solve = await _api.solve(photo.jpeg, meta.forPhotoSize(photo.width, photo.height));
+      final cancel = _solveCancel = CancelToken();
+      final solve = await api.solve(photo.jpeg, meta.forPhotoSize(photo.width, photo.height),
+          cancelToken: cancel);
       if (run != _run) return;
       state = state.copyWith(stage: Stage.fetchingImage, solve: solve);
-      unawaited(_loadLandmarks(run));
+      unawaited(_loadLandmarks(solve));
       await _fetchImage(run);
     } on ApiException catch (e) {
       if (run == _run) state = state.copyWith(stage: Stage.error, error: e);
@@ -196,26 +195,25 @@ class SessionNotifier extends Notifier<SessionState> {
 
   /// Markers for the field. If some Hubble/JWST checks are still running on the server,
   /// ask again a few times so the "has high-res image" style fills in.
-  Future<void> _loadLandmarks(int run, [int attempt = 0]) async {
-    if (_disposed) return;
-    final solve = state.solve;
+  Future<void> _loadLandmarks(SolveResult solve, [int attempt = 0]) async {
+    if (_landmarkRunStale(solve)) return;
     final photo = state.photo;
-    if (solve == null || photo == null) return;
+    if (photo == null) return;
     _landmarkCancel?.cancel();
     final cancel = _landmarkCancel = CancelToken();
     try {
       final field = await _api.landmarks(solve,
           aspect: photo.height / photo.width, cancelToken: cancel);
-      if (_landmarkRunStale(run, solve)) return;
+      if (_landmarkRunStale(solve)) return;
       state = state.copyWith(landmarks: field, error: state.error, imageError: state.imageError);
       if (field.pending && attempt < landmarkMaxPolls) {
         _landmarkTimer?.cancel();
         _landmarkTimer =
-            Timer(landmarkPollInterval, () => _loadLandmarks(run, attempt + 1));
+            Timer(landmarkPollInterval, () => _loadLandmarks(solve, attempt + 1));
       }
     } on ApiException {
       // Markers are optional; keep the result screen working without them.
-      if (!_landmarkRunStale(run, solve) && state.landmarks == null) {
+      if (!_landmarkRunStale(solve) && state.landmarks == null) {
         state = state.copyWith(
             landmarks: const LandmarkField(landmarks: [], pending: false),
             error: state.error,
@@ -225,16 +223,21 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   /// Image runs bump [_run] (cancel, provider change), so markers check the pointing instead.
-  bool _landmarkRunStale(int run, SolveResult solve) =>
-      _disposed || !identical(state.solve, solve) || state.stage == Stage.idle;
+  bool _landmarkRunStale(SolveResult solve) => !ref.mounted || !identical(state.solve, solve);
 
-  void reset() {
+  void _cancelCapture() {
     _run++;
+    _solveCancel?.cancel();
+    _solveCancel = null;
     _imageCancel?.cancel();
     _landmarkCancel?.cancel();
     _landmarkTimer?.cancel();
     _raw = null;
     _meta = null;
+  }
+
+  void reset() {
+    _cancelCapture();
     state = const SessionState();
   }
 }

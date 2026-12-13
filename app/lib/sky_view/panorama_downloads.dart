@@ -42,29 +42,37 @@ class PanoramaDownloads extends ConsumerWidget {
             title: Text(
               '${r.label}${r == PanoramaResolution.eightK ? ' (included)' : ''}',
             ),
-            subtitle: Text(
-              '${r.k * 1024} x ${r.k * 512} - lossless'
-              '${r == PanoramaResolution.eightK ? '' : ' - ${(r.downloadBytes / (1024 * 1024)).toStringAsFixed(1)} MiB'}'
-              '${state.installed.contains(r) ? ' - installed' : ''}',
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${r.k * 1024} x ${r.k * 512} - lossless'
+                  '${r == PanoramaResolution.eightK ? '' : ' - ${(r.downloadBytes / (1024 * 1024)).toStringAsFixed(1)} MiB'}'
+                  '${state.installed.contains(r) ? ' - installed' : ''}',
+                ),
+                if (r != PanoramaResolution.eightK &&
+                    !state.installed.contains(r))
+                  TextButton.icon(
+                    onPressed: state.downloading == null
+                        ? () => notifier.install(r)
+                        : null,
+                    icon: const Icon(Icons.download_outlined),
+                    label: Text('Download ${r.label}'),
+                  ),
+              ],
             ),
             onTap: r == PanoramaResolution.eightK || state.installed.contains(r)
                 ? () => notifier.select(r)
                 : null,
-            trailing: r == PanoramaResolution.eightK
+            trailing:
+                r == PanoramaResolution.eightK || !state.installed.contains(r)
                 ? null
-                : state.installed.contains(r)
-                ? IconButton(
+                : IconButton(
                     tooltip: 'Remove ${r.label} download',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: state.downloading == null
                         ? () => notifier.remove(r)
                         : null,
-                  )
-                : TextButton(
-                    onPressed: state.downloading == null
-                        ? () => notifier.install(r)
-                        : null,
-                    child: Text('Download ${r.label}'),
                   ),
           ),
         if (state.downloading != null) ...[

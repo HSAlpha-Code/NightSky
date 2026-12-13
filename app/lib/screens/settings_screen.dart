@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api_client.dart';
 import '../models.dart';
+import '../reports.dart';
 import '../sensors.dart';
 import '../settings.dart';
 import '../sky_view/panorama_downloads.dart';
 import '../state.dart';
-import '../upload_consent.dart';
+import '../widgets/feedback_invitation.dart';
 import 'legal_screen.dart';
+import 'report_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -38,6 +40,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _saveAndTest() async {
+    if (_testing) return;
     final url = _controller.text.trim();
     final problem = validateServerUrl(url);
     if (problem != null) {
@@ -50,15 +53,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
     try {
       final catalog = await ApiClient(url).getProviders();
-      if (!sameServerUrl(url, ref.read(serverUrlProvider))) {
-        ref.read(uploadConsentProvider).revoke();
-      }
+      if (!mounted || _controller.text.trim() != url) return;
       ref.read(serverUrlProvider.notifier).set(url);
       ref.invalidate(providerCatalogProvider);
       ref.read(selectedProviderProvider.notifier).select(null);
       setState(() => _status = 'Connected: ${catalog.providers.length} image sources available.');
     } on ApiException catch (e) {
-      setState(() => _status = e.message);
+      if (mounted && _controller.text.trim() == url) setState(() => _status = e.message);
     } finally {
       if (mounted) setState(() => _testing = false);
     }
@@ -69,9 +70,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final s = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final gyroAvailable = _sensors?.supports(SensorMode.gyro);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+    final list = ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const FeedbackInvitation(),
         const _SectionHeader('Sensors'),
         SwitchListTile(
           key: const Key('setting-gyro'),
@@ -171,10 +173,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: s.copyWith(clearServerUrl: true) == const AppSettings() ? null : notifier.reset,
+            onPressed: s == s.resetPreferences() ? null : notifier.reset,
             icon: const Icon(Icons.restore),
             label: const Text('Reset to defaults'),
           ),
+        ),
+        const SizedBox(height: 8),
+        const _SectionHeader('Help & feedback'),
+        ListTile(
+          leading: const Icon(Icons.chat_bubble_outline),
+          title: const Text('Send feedback'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => ReportScreen.open(context, ReportKind.feedback),
+        ),
+        ListTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Report a bug'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => ReportScreen.open(context, ReportKind.bug),
         ),
         const SizedBox(height: 8),
         const _SectionHeader('Server'),
@@ -186,8 +202,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           decoration: const InputDecoration(
             labelText: 'Server address',
             helperText: 'Default: $defaultServerUrl · Emulator: $legacyDefaultServerUrl',
+            helperMaxLines: 6,
             border: OutlineInputBorder(),
           ),
+          onChanged: (_) {
+            if (_status != null) setState(() => _status = null);
+          },
           onSubmitted: (_) => _saveAndTest(),
         ),
         const SizedBox(height: 16),
@@ -246,13 +266,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: const Text('Ask again before the next capture.'),
           leading: const Icon(Icons.cloud_off_outlined),
           onTap: () {
-            ref.read(uploadConsentProvider).revoke();
+            notifier.setPhotoUploadConsent(null);
             ScaffoldMessenger.of(
               context,
             ).showSnackBar(const SnackBar(content: Text('Photo upload consent revoked.')));
           },
         ),
-      ]),
+      ],
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: list),
+        ),
+      ),
     );
   }
 }

@@ -44,6 +44,10 @@ Configure the Flutter app's existing server setting with the Rust server's base 
 
 In PowerShell set variables with `$env:NIGHTSKY_BIND = '0.0.0.0:8080'`. In Bash use `export NIGHTSKY_BIND=0.0.0.0:8080`.
 
+Use a trusted solver database for `NIGHTSKY_SOLVER_DB`. The Vercel build and the
+local fetch tool verify the SHA-256 of the bundled ESA database. Verify the
+source and checksum of any replacement before mounting it.
+
 ## API and architecture
 
 - **Solve** accepts multipart photos with the existing metadata schema. It checks encoded bytes and decoded dimensions, handles EXIF orientation, and retains high-bit-depth grayscale data for centroid extraction. Olive-solve can load the same ESA tetra3 NPZ database used in Python. It uses the sky position of a pixel above the center to derive position angle and the same 25° sensor consistency gate. One in-memory solver holds its mutable scratch buffers behind a mutex. The lost-in-space search has a 10-second timeout. [olive-solve](https://github.com/oakamil/olive-solve/tree/06ae16e4927966494fa060edc288b4d976568f85) · [ESA tetra3](https://github.com/esa/tetra3)
@@ -77,7 +81,7 @@ The comparison starts both servers locally on temporary ports, tests the Flutter
 
 ## Deployment
 
-For GitHub-triggered Vercel deployments, follow [VERCEL.md](VERCEL.md). The Rust project uses Vercel's standalone Rust builder. The project serves its own domain alongside the existing Python Vercel project.
+For GitHub-triggered deployments on the existing NightSky domain, follow [VERCEL.md](VERCEL.md). The existing Vercel project uses the standalone Rust builder when its root directory is set to `backend-rust`.
 
 For a staging instance, run the release binary as a long-lived process behind HTTPS. That gives the loaded plate catalog and the image caches a chance to be reused. Use edge per-client rate limits behind a reverse proxy. Otherwise, all clients forwarded over the same proxy address share a Rust per-peer bucket. Tune concurrency and timeouts against the intended instance memory and the Flutter client timeouts before public rollout.
 

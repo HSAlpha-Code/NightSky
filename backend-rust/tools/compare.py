@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import secrets
 import socket
 import statistics
 import subprocess
@@ -60,6 +61,8 @@ def server(executable, database, python=False, live=False):
         if not live:
             env.update(MAST_URL="http://127.0.0.1:1/", NIGHTSKY_MAST_URL="http://127.0.0.1:1/")
         if python:
+            # The comparison server runs without debug mode. Keep its key local to this run.
+            env["DJANGO_SECRET_KEY"] = secrets.token_urlsafe(50)
             # The Windows venv launcher adds another process before Django starts.
             code = ("from pathlib import Path; import os, runpy, sys; "
                     "Path(sys.argv.pop(1)).write_text(str(os.getpid())); "

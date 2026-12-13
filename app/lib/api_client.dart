@@ -46,13 +46,15 @@ class ApiClient {
         return ProviderCatalog.fromJson(resp.data!);
       });
 
-  Future<SolveResult> solve(Uint8List jpeg, CaptureMetadata meta) => _guard(() async {
+  Future<SolveResult> solve(Uint8List jpeg, CaptureMetadata meta, {CancelToken? cancelToken}) =>
+      _guard(() async {
         final form = FormData.fromMap({
           'image': MultipartFile.fromBytes(jpeg,
               filename: 'sky.jpg', contentType: DioMediaType('image', 'jpeg')),
           'metadata': jsonEncode(meta.toJson()),
         });
-        final resp = await _dio.post<Map<String, dynamic>>('/solve', data: form);
+        final resp = await _dio.post<Map<String, dynamic>>('/solve',
+            data: form, cancelToken: cancelToken);
         return SolveResult.fromJson(resp.data!);
       });
 
@@ -177,8 +179,16 @@ class ApiClient {
       return await call();
     } on DioException catch (e) {
       throw toApiException(e);
+    } on TypeError {
+      // JSON can be well-formed but missing fields expected by the app.
+      throw _invalidResponse;
+    } on FormatException {
+      throw _invalidResponse;
     }
   }
+
+  static const _invalidResponse = ApiException(
+      'INVALID_RESPONSE', 'Unexpected server response. Check the server address and try again.');
 }
 
 /// Map a dio error to a user-facing [ApiException].

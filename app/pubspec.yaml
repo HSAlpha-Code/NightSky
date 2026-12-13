@@ -72,9 +72,11 @@ flutter:
     - assets/sky/nasa_2020_west.webp
     - assets/sky/stars.bin
     - assets/sky/sky_catalog.json
+    - assets/sky/systems.json
 
   shaders:
     - shaders/sky_sphere.frag
+    - shaders/orbital_body.frag
 
   # To add assets to your application, add an assets section, like this:
   # assets:

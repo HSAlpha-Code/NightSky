@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../curated.dart';
 import '../models.dart';
 import '../state.dart';
+import '../systems/system_panel.dart';
 import '../widgets/curated_viewer.dart';
 
 /// Session cache of already-fetched detail images so resolving an `'auto'` probe into its
@@ -61,14 +62,22 @@ final landmarkAvailabilityProvider =
 /// Second-level view: one landmark seen from verified available points of view (Webb, Hubble,
 /// detail-capable sky survey), plus basic facts and credit.
 final landmarkDetailProvider = FutureProvider.autoDispose
-    .family<LandmarkDetail, (String, DetailView)>((ref, args) async {
+    .family<LandmarkDetail, (String, DetailView, (double,double)?)>((ref, args) async {
   final api = ref.watch(apiClientProvider);
-  final cached = ref.read(resolvedDetailCacheProvider)[args];
+  final (id, view, center) = args;
+  final cached = ref.read(resolvedDetailCacheProvider)[(id,view)];
   if (cached != null) return cached;
 
-  final (id, view) = args;
   final cancel = CancelToken();
   ref.onDispose(cancel.cancel); // switching view or leaving stops the download
+  // The server's named-star index covers only a fraction of exoplanet hosts.
+  if (center != null && view.view == 'survey') {
+    final image = await api.skyImage(pointing: SolveResult(ra:center.$1,dec:center.$2,
+        rotation:0,fov:0.25,confidence:1,approximate:false),
+        providerKey:view.providerKey,width:1024,height:1024,cancelToken:cancel);
+    return LandmarkDetail(image:image.bytes,imageSource:'survey',credit:image.credit,
+        caption:'${image.providerName} · 15′ field',fovDeg:0.25);
+  }
   return api.landmarkDetail(id, providerKey: view.providerKey, view: view.view, cancelToken: cancel);
 }, retry: (count, error) => null);
 
@@ -161,9 +170,10 @@ final detailPreferenceProvider =
     NotifierProvider<DetailPreferenceNotifier, DetailPreference>(DetailPreferenceNotifier.new);
 
 class LandmarkDetailScreen extends ConsumerStatefulWidget {
-  const LandmarkDetailScreen({super.key, required this.landmark, this.providerKey});
+  const LandmarkDetailScreen({super.key, required this.landmark, this.providerKey, this.surveyCenter});
 
   final Landmark landmark;
+  final (double,double)? surveyCenter;
 
   /// Survey the user picked on the result screen (normalised if wide-field-only).
   final String? providerKey;
@@ -266,7 +276,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
       hasCurated: hasCurated,
       availableViews: knownAvail,
     );
-    final args = (lm.id, view);
+    final args = (lm.id, view, widget.surveyCenter);
 
     if (!curated) {
       ref.listen<AsyncValue<LandmarkDetail>>(landmarkDetailProvider(args), (prev, next) {
@@ -366,6 +376,7 @@ class _LandmarkDetailScreenState extends ConsumerState<LandmarkDetailScreen> {
           else if (detail != null)
             buildDetailStage(detail),
           if (credit != null) _ImageCredit(detail: credit),
+          if (lm.isStar) SystemPanel(key:ValueKey(lm.id),landmark:lm),
           // Additional facts can be hidden; source credits remain associated with the image.
           _DetailsToggle(expanded: _showInfo, onPressed: _toggleInfo),
           AnimatedSize(

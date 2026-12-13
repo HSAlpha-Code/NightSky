@@ -7,6 +7,7 @@ import '../screens/landmark_detail_screen.dart';
 import '../sensors.dart';
 import '../settings.dart';
 import '../sky_math.dart';
+import '../systems/catalog.dart';
 import '../widgets/camera_hints.dart';
 import '../widgets/curated_viewer.dart';
 import 'astro_math.dart';
@@ -55,6 +56,7 @@ class SkyObjectSheet extends ConsumerWidget {
 
     final hasCurated = ref.watch(curatedIndexProvider.select((i) => i?.has(object.id) ?? false));
     final landmark = object.toLandmark();
+    final host = ref.watch(systemsProvider).value?.hosts[object.id];
 
     final facts = <(String, String)>[
       ('Type', object.typeLabel),
@@ -134,7 +136,8 @@ class SkyObjectSheet extends ConsumerWidget {
                           .choose(const DetailView('curated', null, curatedSourceLabel));
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => LandmarkDetailScreen(landmark: landmark),
+                          builder: (_) => LandmarkDetailScreen(landmark: landmark,
+                              surveyCenter: host == null ? null : (host.ra,host.dec)),
                         ),
                       );
                     } else {
@@ -181,13 +184,16 @@ class SkyObjectSheet extends ConsumerWidget {
                       Navigator.of(context).pop();
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => LandmarkDetailScreen(landmark: landmark),
+                          builder: (_) => LandmarkDetailScreen(landmark: landmark,
+                              surveyCenter: host != null ? (host.ra,host.dec) :
+                              object.name.startsWith('HIP ') ? (object.raDeg,object.decDeg) : null),
                         ),
                       );
                     },
                     icon: const Icon(Icons.auto_awesome, size: 18),
                     label: Text(
-                      object.kind == SkyBodyKind.star ? 'Survey close-up' : 'Telescope close-up',
+                      host != null ? 'Survey & system' :
+                          object.kind == SkyBodyKind.star ? 'Survey close-up' : 'Telescope close-up',
                     ),
                   ),
               ],
@@ -258,9 +264,9 @@ class _StandaloneCuratedSheet extends ConsumerWidget {
 
 // --- 2. Find / Search Celestial Object Sheet --------------------------------------------
 
-enum _SearchCategory { visible, solarSystem, highlights, stars, constellations, deepSky }
+enum _SearchCategory { visible, solarSystem, systems, highlights, stars, constellations, deepSky, candidates }
 
-class SkySearchSheet extends StatefulWidget {
+class SkySearchSheet extends ConsumerStatefulWidget {
   const SkySearchSheet({
     super.key,
     required this.catalog,
@@ -281,10 +287,10 @@ class SkySearchSheet extends StatefulWidget {
   final ValueChanged<SkyObject> onSelect;
 
   @override
-  State<SkySearchSheet> createState() => _SkySearchSheetState();
+  ConsumerState<SkySearchSheet> createState() => _SkySearchSheetState();
 }
 
-class _SkySearchSheetState extends State<SkySearchSheet> {
+class _SkySearchSheetState extends ConsumerState<SkySearchSheet> {
   final _queryController = TextEditingController();
   _SearchCategory _category = _SearchCategory.visible;
 
@@ -294,17 +300,14 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
     super.dispose();
   }
 
-  List<(SkyObject, double, double)> _buildResults() {
+  List<(SkyObject, double, double)> _buildResults(SystemCatalog? systems) {
     final q = _queryController.text.trim().toLowerCase();
     final cat = widget.catalog;
-    final candidates = <SkyObject>[
-      ...widget.solarSystem.allBodies,
-      if (cat != null) ...[
-        for (final idx in cat.namedStarIndices) cat.starObjectAt(idx),
-        ...cat.deepSkyObjects,
-        for (final c in cat.constellations) cat.constellationObject(c),
-      ],
-    ];
+    final systemBrowse = q.isEmpty &&
+        (_category == _SearchCategory.systems || _category == _SearchCategory.candidates);
+    final query = searchKey(q);
+    final hip = query.startsWith('hip') ? int.tryParse(query.substring(3)) : null;
+    final hipIndex = hip == null ? -1 : cat?.indexOfHip(hip) ?? -1;
 
     final m = icrsToEnuMatrix(
       latitudeDeg: widget.latitudeDeg,
@@ -313,7 +316,29 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
     );
 
     final matched = <(SkyObject, double, double)>[];
+    final exact = <String>{};
+    if (systems != null && (systemBrowse || query.length >= 2)) {
+      final group = !systemBrowse ? systems.hosts.values :
+          _category == _SearchCategory.systems ? systems.recorded : systems.other;
+      for (final host in group) {
+        if (query.isNotEmpty && !host.search.contains(query)) continue;
+        if (query.isNotEmpty && host.search.split('|').contains(query)) exact.add(host.id);
+        final hor = enuToAltAz(m.transform(host.direction));
+        matched.add((host.object, hor.altitudeDeg, hor.azimuthDeg));
+      }
+    }
+    if (systemBrowse) return matched;
+    final candidates = <SkyObject>[
+      if (hipIndex >= 0 && !cat!.isVisibleStar(hipIndex)) cat.starObjectAt(hipIndex),
+      ...widget.solarSystem.allBodies,
+      if (cat != null) ...[
+        for (final idx in cat.namedStarIndices) cat.starObjectAt(idx),
+        ...cat.deepSkyObjects,
+        for (final c in cat.constellations) cat.constellationObject(c),
+      ],
+    ];
     for (final obj in candidates) {
+      if (query.length >= 2 && systems?.hosts[obj.id]?.search.contains(query) == true) continue;
       if (q.isEmpty) {
         final keep = switch (_category) {
           _SearchCategory.visible => obj.kind == SkyBodyKind.planet ||
@@ -328,6 +353,7 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
           _SearchCategory.stars => obj.kind == SkyBodyKind.star && (obj.magnitude ?? 9) < 3.0,
           _SearchCategory.constellations => obj.kind == SkyBodyKind.constellation,
           _SearchCategory.deepSky => obj.kind == SkyBodyKind.dso,
+          _SearchCategory.systems || _SearchCategory.candidates => false,
         };
         if (!keep) continue;
       } else {
@@ -337,7 +363,8 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
           obj.typeLabel.toLowerCase(),
           for (final a in obj.aliases) a.toLowerCase(),
         ];
-        if (!hay.any((h) => h.contains(q))) continue;
+        if (!hay.any((h) => searchKey(h).contains(query))) continue;
+        if (hay.any((h) => searchKey(h) == query)) exact.add(obj.id);
       }
 
       final hor = enuToAltAz(m.transform(obj.icrs));
@@ -349,10 +376,8 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
 
     matched.sort((a, b) {
       if (q.isNotEmpty) {
-        final aExact = a.$1.name.toLowerCase() == q ||
-            a.$1.aliases.any((al) => al.toLowerCase() == q);
-        final bExact = b.$1.name.toLowerCase() == q ||
-            b.$1.aliases.any((al) => al.toLowerCase() == q);
+        final aExact = exact.contains(a.$1.id);
+        final bExact = exact.contains(b.$1.id);
         if (aExact != bExact) return aExact ? -1 : 1;
         final aStarts = a.$1.name.toLowerCase().startsWith(q);
         final bStarts = b.$1.name.toLowerCase().startsWith(q);
@@ -369,10 +394,14 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final results = _buildResults();
+    final archive = ref.watch(systemsProvider);
+    final systems = archive.value;
+    final results = _buildResults(systems);
     final labels = {
       _SearchCategory.visible: 'Up tonight',
       _SearchCategory.solarSystem: 'Solar System',
+      _SearchCategory.systems: 'Planetary systems',
+      _SearchCategory.candidates: 'Candidates & reports',
       _SearchCategory.highlights: 'Highlights',
       _SearchCategory.stars: 'Stars',
       _SearchCategory.constellations: 'Constellations',
@@ -437,12 +466,14 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
                 ),
               Expanded(
                 child: results.isEmpty
-                    ? const Center(child: Text('No matching sky objects.'))
+                    ? Center(child: Text(archive.isLoading ? 'Loading planetary systems…' :
+                        archive.hasError ? 'Planetary catalogue unavailable' : 'No matching sky objects.'))
                     : ListView.builder(
                         controller: scrollController,
                         itemCount: results.length,
                         itemBuilder: (context, i) {
                           final (obj, alt, az) = results[i];
+                          final system = systems?.hosts[obj.id];
                           final up = alt >= 0;
                           final dir = PointingReadout.compassPoint(az);
                           final hasCurated = widget.curatedIds.contains(obj.id);
@@ -468,7 +499,8 @@ class _SkySearchSheetState extends State<SkySearchSheet> {
                                 ],
                               ],
                             ),
-                            subtitle: Text(
+                            subtitle: Text(system != null ?
+                              '${system.tag} · ${system.planets.map((p) => p.name).join(", ")}' :
                               '${obj.typeLabel}'
                               '${obj.aliases.isNotEmpty ? ' · ${obj.aliases.first}' : ''}',
                               maxLines: 1,
@@ -869,6 +901,8 @@ class SkyLayersSheet extends ConsumerWidget {
                     (v) => layersNotifier.update((l) => l.copyWith(milkyWay: v))),
                 chip('stars', 'Stars', layers.stars,
                     (v) => layersNotifier.update((l) => l.copyWith(stars: v))),
+                chip('systems', 'Planetary systems', layers.systems,
+                    (v) => layersNotifier.update((l) => l.copyWith(systems: v))),
                 chip('constellations', 'Constellations', layers.constellations,
                     (v) => layersNotifier.update((l) => l.copyWith(constellations: v))),
                 chip('solar-system', 'Sun, Moon & Planets', layers.solarSystem,

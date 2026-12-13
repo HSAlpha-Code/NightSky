@@ -269,8 +269,17 @@ class LocationService {
             accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 4)),
       );
       return _last = fresh;
+    } on PermissionDeniedException {
+      // Permission may have been revoked after warm-up. Never reuse that fix.
+      _last = null;
+      return null;
     } catch (_) {
-      return _last ?? await Geolocator.getLastKnownPosition();
+      try {
+        return _last ?? await Geolocator.getLastKnownPosition();
+      } on Exception {
+        // The fallback also needs the location plugin and permission.
+        return null;
+      }
     }
   }
 }

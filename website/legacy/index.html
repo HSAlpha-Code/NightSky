@@ -1,0 +1,134 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightSky: point your phone at the sky</title>
+<meta name="description" content="NightSky turns a phone photo of the night sky into a professional survey image, or shows a live offline 3D sky map. 8,874 stars, 88 constellations, 145 deep-sky objects.">
+<meta name="theme-color" content="#070a17">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <a class="brand" href="#top" aria-label="NightSky home">
+    <img src="../icon.png" alt="" width="28" height="28">
+    <span>NightSky</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#modes">Modes</a>
+    <a href="#tools">Tools</a>
+    <a href="#data">Data</a>
+    <a class="nav-cta" href="https://github.com/HSAlpha-Code/NightSky">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <p class="eyebrow">Android &middot; free &middot; works offline</p>
+    <h1>Point your phone at the sky.<br>See what is really there.</h1>
+    <p class="lede">Take a photo and NightSky swaps it for a professional survey image of the same patch of sky. Or skip the camera and explore a live 3D sky that follows your phone, with no internet needed.</p>
+    <div class="cta-row">
+      <span class="btn btn-soon" aria-disabled="true">Android release coming soon</span>
+      <a class="btn" href="https://github.com/HSAlpha-Code/NightSky">View the source</a>
+    </div>
+  </section>
+
+  <figure class="card" aria-labelledby="graphic-title">
+    <div class="card-head">
+      <div>
+        <h2 id="graphic-title">8,874 stars, two ways to see them</h2>
+        <p>Everything NightSky ships, drawn outward from its two modes: the Sun, Moon and planets, 45 constellations with their deep-sky objects and brightest named stars, the data behind them, and every naked-eye star.</p>
+      </div>
+      <button id="sky-replay" class="replay" type="button">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-4"/><path d="M2.5 2v3h3"/></svg>
+        Replay
+      </button>
+    </div>
+    <div class="plot">
+      <canvas id="sky-graphic" role="img" aria-label="Map of the NightSky catalog: the Camera and Sky View modes at the centre, 9 solar-system bodies, 45 constellations holding 145 deep-sky objects, 8 data sources, and 8,874 stars plotted by their real sky positions."></canvas>
+    </div>
+    <figcaption class="card-foot">
+      <span id="sky-info" class="info" aria-live="polite"></span>
+      <span class="hint">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M3 2l10 5-4.3 1.4L7 13z"/></svg>
+        Hover a tile or a bright star
+      </span>
+    </figcaption>
+  </figure>
+
+  <dl class="stats">
+    <div><dt>Naked-eye stars</dt><dd>8,874</dd></div>
+    <div><dt>Named stars</dt><dd>574</dd></div>
+    <div><dt>Constellations</dt><dd>88</dd></div>
+    <div><dt>Deep-sky objects</dt><dd>145</dd></div>
+    <div><dt>Bundled sky map</dt><dd>8K</dd></div>
+  </dl>
+  <section class="section" id="modes" aria-labelledby="modes-title">
+    <p class="eyebrow">Two modes</p>
+    <h2 id="modes-title">Use the camera, or leave it in your pocket.</h2>
+    <div class="modes">
+      <article class="mode">
+        <h3><span class="mode-tag">01</span> Camera mode</h3>
+        <p class="mode-sub">Photo in, survey image out.</p>
+        <ol class="steps">
+          <li><b>Take a photo.</b> The app sends it with your GPS position, the time, the phone's orientation and the camera's field of view.</li>
+          <li><b>Find the field.</b> The server turns that orientation into a sky position, then refines it by matching the star pattern. With too few stars it keeps the sensor position and marks it approximate.</li>
+          <li><b>Swap the image.</b> You get a DSS2 colour survey cutout of the same patch of sky. If a source is down, another is used and the app tells you.</li>
+          <li><b>Tap a marker.</b> Messier and NGC objects and named stars in view are tappable. Gold markers have Hubble or Webb close-ups.</li>
+        </ol>
+      </article>
+      <article class="mode">
+        <h3><span class="mode-tag">02</span> Sky View</h3>
+        <p class="mode-sub">No camera. No internet.</p>
+        <ul class="steps">
+          <li><b>A real sky map.</b> NASA's Deep Star Maps 2020 at 8192 &times; 4096, drawn on a 3D sphere on the GPU.</li>
+          <li><b>True north.</b> Aligned with the offline NOAA WMM-2025 magnetic model, so it lines up with the real sky.</li>
+          <li><b>Live solar system.</b> The Sun, the Moon with its phase, and Mercury to Neptune, computed on the phone.</li>
+          <li><b>More detail if you want it.</b> Optional 16K and 32K maps download in the background, are checked with SHA-256, and stay offline.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="tools" aria-labelledby="tools-title">
+    <p class="eyebrow">Observing tools</p>
+    <h2 id="tools-title">Made for a dark field, not a desk.</h2>
+    <ul class="tools">
+      <li><span class="glyph" aria-hidden="true">&#x25D0;</span><h3>Time Machine</h3><p>Scrub &plusmn;12 hours, step by an hour or a day, or run a 300&times; timelapse.</p></li>
+      <li><span class="glyph" aria-hidden="true">&#x25CF;</span><h3>Night vision</h3><p>A red mode that keeps your eyes adjusted to the dark.</p></li>
+      <li><span class="glyph" aria-hidden="true">&#x2192;</span><h3>Search and guide</h3><p>Find any object, then follow an arrow around the screen edge to it.</p></li>
+      <li><span class="glyph" aria-hidden="true">&#x25A1;</span><h3>Observing events</h3><p>Lunar phases for 2025&ndash;2030 and major meteor showers, with opt-in reminders.</p></li>
+      <li><span class="glyph" aria-hidden="true">&#x25CB;</span><h3>Solar system explorer</h3><p>Planet positions for any date from 1950 to 2050, then jump to them in Sky View.</p></li>
+      <li><span class="glyph" aria-hidden="true">&#x2261;</span><h3>Home screen widgets</h3><p>Moon phase, next event, and tonight's astronomical darkness window.</p></li>
+      <li><span class="glyph" aria-hidden="true">&#x2726;</span><h3>Cosmic Highlights</h3><p>Hand-picked NASA and ESA images with captions, credits and sources.</p></li>
+      <li><span class="glyph" aria-hidden="true">+</span><h3>Location picker</h3><p>No GPS? Enter coordinates or pick a preset place.</p></li>
+    </ul>
+  </section>
+
+  <section class="section" id="data" aria-labelledby="data-title">
+    <p class="eyebrow">Data</p>
+    <h2 id="data-title">The stars on this page are real.</h2>
+    <p class="section-lede">The stars in the graphic above come straight from the catalog the app ships with, placed by their real right ascension and declination. The faint band is the plane of the Milky Way.</p>
+    <dl class="sources">
+      <div><dt>Sky map</dt><dd><a href="https://svs.gsfc.nasa.gov/4851/">NASA Deep Star Maps 2020</a>, NASA/GSFC Scientific Visualization Studio, with ESA/Gaia/DPAC data.</dd></div>
+      <div><dt>Stars and constellations</dt><dd><a href="https://github.com/ofrohn/d3-celestial">d3-celestial</a> (BSD-3-Clause, Hipparcos astrometry) with IAU Working Group on Star Names names.</dd></div>
+      <div><dt>Deep-sky objects</dt><dd>OpenNGC by Mattia Verga, CC BY-SA 4.0.</dd></div>
+      <div><dt>Solar system</dt><dd>NASA JPL orbital elements, Meeus lunar theory, NOAA/NCEI WMM-2025.</dd></div>
+      <div><dt>Survey images</dt><dd>DSS2 and others via CDS hips2fits, NASA SkyView and STScI. Hubble and Webb data via ESA ESASky and MAST.</dd></div>
+    </dl>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-brand"><img src="../icon.png" alt="" width="22" height="22"> NightSky</div>
+  <p>MIT licensed &middot; &copy; 2026 Hemant Sharma &middot; NASA does not endorse NightSky.</p>
+  <p><a href="https://github.com/HSAlpha-Code/NightSky">GitHub</a> &middot; <a href="mailto:hemantsharma.devs@gmail.com">hemantsharma.devs@gmail.com</a></p>
+</footer>
+<script src="../sky-data.js"></script>
+<script src="graphic.js"></script>
+</body>
+</html>
+

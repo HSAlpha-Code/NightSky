@@ -13,6 +13,7 @@ import 'package:night_sky/screens/camera_screen.dart';
 import 'package:night_sky/screens/landmark_detail_screen.dart';
 import 'package:night_sky/screens/result_screen.dart';
 import 'package:night_sky/state.dart';
+import 'package:night_sky/widgets/camera_hints.dart';
 import 'package:night_sky/widgets/compare_view.dart';
 import 'package:night_sky/widgets/landmark_overlay.dart';
 import 'package:night_sky/widgets/magic_reveal.dart';
@@ -614,6 +615,89 @@ void main() {
     expect(find.text('Too cloudy.'), findsOneWidget);
     expect(find.text('Take another'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('camera recovery and sensor actions remain reachable with double-size text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const sensors = MethodChannel('night_sky/sensor_events');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(sensors, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(sensors, null));
+    const camera = MethodChannel('plugins.flutter.io/camera');
+    messenger.setMockMethodCallHandler(camera, (_) async => []);
+    addTearDown(() => messenger.setMockMethodCallHandler(camera, null));
+    final backend = FakeBackend()..json('GET /api/providers', providersJson);
+    final container = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(ApiClient('http://test', dio: fakeDio(backend))),
+    ]);
+    addTearDown(container.dispose);
+    Widget screen(Widget child) => UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: child,
+      ),
+    );
+    await tester.pumpWidget(screen(const CameraScreen()));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(540, 320);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final recover = find.text('Use Sky View');
+    await tester.ensureVisible(recover);
+    await tester.pump();
+    expect(recover.hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(320, 540);
+    await tester.pumpWidget(screen(const Scaffold(
+      body: Column(children: [
+        InfoBanner(icon: Icons.explore, text: 'No gyroscope', action: 'Use compass'),
+        SteadyIndicator(shakeDeg: 0, autoCaptureProgress: 0.5),
+      ]),
+    )));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('result controls stay usable on a 320dp phone with double-size text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final backend = FakeBackend()
+      ..json('POST /api/solve', solveJson)
+      ..json('GET /api/landmarks', landmarksJson())
+      ..image('POST /api/sky-image', png, {'X-Provider': 'dss2_color'});
+    final container = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(ApiClient('http://test', dio: fakeDio(backend))),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const ResultScreen(),
+      ),
+    ));
+    await tester.runAsync(() => container
+        .read(sessionProvider.notifier)
+        .start(png, CaptureMetadata(timestampUtc: DateTime.utc(2026))));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final slider = find.byKey(const Key('compare-slider'));
+    expect(tester.getSize(slider).width, greaterThan(100));
+    await tester.tap(find.byIcon(Icons.photo_camera_outlined));
+    await tester.pump();
+    expect(tester.widget<Slider>(slider).value, 1);
   });
 
   testWidgets('CameraScreen, ResultScreen and LandmarkDetailScreen fit 800x360 landscape cleanly',

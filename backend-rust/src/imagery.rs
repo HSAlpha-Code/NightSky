@@ -278,13 +278,16 @@ pub async fn survey(state: &Shared, field: Field) -> Result<(Picture, &'static s
         })
 }
 
-async fn cutout(
-    state: &Shared,
-    field: Field,
-    provider: Provider,
-) -> Result<Cutout, Arc<anyhow::Error>> {
-    let key = format!(
-        "{}|{:.3}|{:.3}|{:.3}|{:.1}|{}x{}",
+fn cutout_key(field: Field, provider: Provider) -> String {
+    // Reuse nearby wide fields, but never round a close-up by a whole pixel.
+    // At the minimum FOV, 0.001 degrees is the entire image width.
+    let precision = if field.fov >= 0.002 * f64::from(field.width.max(field.height)) {
+        3
+    } else {
+        9
+    };
+    format!(
+        "{}|{:.precision$}|{:.precision$}|{:.precision$}|{:.3}|{}x{}",
         provider.key(),
         field.ra,
         field.dec,
@@ -292,7 +295,15 @@ async fn cutout(
         field.rotation,
         field.width,
         field.height
-    );
+    )
+}
+
+async fn cutout(
+    state: &Shared,
+    field: Field,
+    provider: Provider,
+) -> Result<Cutout, Arc<anyhow::Error>> {
+    let key = cutout_key(field, provider);
     state
         .imagery
         .cutouts
@@ -657,6 +668,48 @@ pub async fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closeup_cache_distinguishes_centres_and_scales_but_wide_fields_share() {
+        let field = Field {
+            ra: 83.82,
+            dec: -5.39,
+            fov: 0.001,
+            rotation: 10.,
+            width: 300,
+            height: 400,
+        };
+        let key = |f| cutout_key(f, Provider::Dss);
+        assert_ne!(
+            key(field),
+            key(Field {
+                ra: 83.8204,
+                ..field
+            })
+        );
+        assert_ne!(
+            key(field),
+            key(Field {
+                dec: -5.3904,
+                ..field
+            })
+        );
+        assert_ne!(
+            key(field),
+            key(Field {
+                fov: 0.0014,
+                ..field
+            })
+        );
+        let wide = Field { fov: 20., ..field };
+        assert_eq!(
+            key(wide),
+            key(Field {
+                ra: 83.8201,
+                ..wide
+            })
+        );
+    }
 
     #[test]
     fn nested_healpix_matches_astropy_reference() {

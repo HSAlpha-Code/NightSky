@@ -29,6 +29,30 @@ void main() {
   SessionNotifier session() => container.read(sessionProvider.notifier);
   SessionState state() => container.read(sessionProvider);
 
+  test('leaving during solve cancels the upload and cannot restore old results', () async {
+    backend.hang('POST /api/solve');
+    final run = session().start(Uint8List.fromList(img.encodePng(img.Image(width: 8, height: 8))), meta);
+    while (backend.requests.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    session().reset();
+    expect(backend.requests.single.cancelToken?.isCancelled, isTrue);
+    await run;
+    expect(state().stage, Stage.idle);
+    expect(state().photo, isNull);
+  });
+
+  test('a malformed solve response gives a retryable error, not a stuck spinner', () async {
+    backend.json('POST /api/solve', {'unexpected': true});
+    await session().start(Uint8List.fromList(img.encodePng(img.Image(width: 8, height: 8))), meta);
+    expect(state().stage, Stage.error);
+    expect(state().error?.code, 'INVALID_RESPONSE');
+    backend.json('POST /api/solve', solveJson);
+    backend.image('POST /api/sky-image', [7], {});
+    await session().retry();
+    expect(state().stage, Stage.done);
+  });
+
   test('full flow: prepare -> solve -> sky image', () async {
     backend.json('POST /api/solve', solveJson);
     backend.image('POST /api/sky-image', [7], {'X-Provider': 'dss2_color', 'X-Credit': 'DSS2'});

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightSky: point your phone at the sky</title>
+<meta name="description" content="NightSky turns a phone photo of the night sky into a professional survey image, or shows a live offline 3D sky map. 8,874 stars, 88 constellations, 145 deep-sky objects.">
+<meta name="theme-color" content="#e4e6e0">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="trail" class="trail" aria-hidden="true"></canvas>
+
+<header class="bar">
+  <a class="brand" href="#top" aria-label="NightSky home"><span class="brand-glyph" aria-hidden="true">(*)</span>NightSky</a>
+  <p class="clock" aria-label="Current time">
+    <span>UTC <b id="utc">--:--:--</b></span>
+    <span>GMST <b id="gmst">--:--:--</b></span>
+  </p>
+  <nav aria-label="Main">
+    <a href="#sphere">Stars</a>
+    <a href="#modes">Modes</a>
+    <a href="#tools">Tools</a>
+    <a href="#moon">Moon</a>
+    <a href="#orbits">Orbits</a>
+    <a class="nav-gh" href="https://github.com/HSAlpha-Code/NightSky">GitHub&nbsp;&#x2197;</a>
+  </nav>
+</header>
+
+<main id="main">
+  <!-- 1. Hero: the 3D ASCII wordmark, text pushed to the edges instead of the middle. -->
+  <section class="hero" id="top">
+    <p class="hero-kicker mono"><span class="idx">(01)</span> Orbit study &mdash; Android, free, offline</p>
+    <div class="hero-stage">
+      <canvas id="word" class="word" role="img" aria-label="The word NightSky drawn in ASCII characters as a slowly orbiting 3D object"></canvas>
+      <span class="hero-hint mono" aria-hidden="true">move to light it &middot; click for a ripple</span>
+    </div>
+    <h1 class="hero-title"><span data-scramble>Point your phone at the sky.</span> <em data-scramble>See what is really there.</em></h1>
+    <div class="hero-side">
+      <p>Take a photo and NightSky swaps it for a professional survey image of the same patch of sky. Or skip the camera and explore a live 3D sky that follows your phone, with no internet needed.</p>
+      <div class="cta">
+        <span class="btn btn-soon" aria-disabled="true">Android release soon</span>
+        <a class="btn" href="https://github.com/HSAlpha-Code/NightSky">Read the source</a>
+      </div>
+    </div>
+    <ol class="rail mono" aria-hidden="true" id="rail"></ol>
+  </section>
+
+  <!-- 2. A strip of real star names drifting past. -->
+  <div class="ticker mono" aria-hidden="true"><div class="ticker-track" id="ticker"></div></div>
+
+  <!-- 3. The real catalog on a sphere you can drag. -->
+  <section class="sphere-sec" id="sphere" aria-labelledby="sphere-title">
+    <div class="sphere-wrap">
+      <canvas id="globe" class="globe" role="img" aria-label="Rotating celestial sphere showing the naked-eye stars from the NightSky catalog by their real positions. Drag to turn it."></canvas>
+      <p class="globe-read mono" id="globe-read" aria-live="polite">drag the sphere &middot; hover a bright star</p>
+    </div>
+    <div class="sphere-copy">
+      <p class="eyebrow mono"><span class="idx">(02)</span> The catalog</p>
+      <h2 id="sphere-title" data-scramble>Every star here is real.</h2>
+      <p>These dots come straight from the catalog the app ships with, placed by their real right ascension and declination. Nothing is made up for the picture.</p>
+      <dl class="stats">
+        <div><dt class="mono">naked-eye stars</dt><dd data-count="8874">8,874</dd></div>
+        <div><dt class="mono">named stars</dt><dd data-count="574">574</dd></div>
+        <div><dt class="mono">constellations</dt><dd data-count="88">88</dd></div>
+        <div><dt class="mono">deep-sky objects</dt><dd data-count="145">145</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- 4. The two modes, staggered and overlapping. -->
+  <section class="modes" id="modes" aria-labelledby="modes-title">
+    <header class="modes-head">
+      <p class="eyebrow mono"><span class="idx">(03)</span> Two modes</p>
+      <h2 id="modes-title" data-scramble>Use the camera, or leave it in your pocket.</h2>
+    </header>
+    <article class="mode mode-a">
+      <canvas id="cam" class="scene" role="img" aria-label="A grainy phone photo is scanned and replaced by a clean survey image of the same object"></canvas>
+      <div class="mode-body">
+        <h3><span class="mono tag">01</span> Camera mode</h3>
+        <p class="sub mono">photo in &rarr; survey image out</p>
+        <ol class="steps">
+          <li><b>Take a photo.</b> The app sends it with your GPS position, the time, the phone's orientation and the camera's field of view.</li>
+          <li><b>Find the field.</b> The server turns that orientation into a sky position, then refines it by matching the star pattern. With too few stars it keeps the sensor position and marks it approximate.</li>
+          <li><b>Swap the image.</b> You get a DSS2 colour survey cutout of the same patch. If a source is down, another is used and the app tells you.</li>
+          <li><b>Tap a marker.</b> Messier and NGC objects and named stars in view are tappable. Gold markers have Hubble or Webb close-ups.</li>
+        </ol>
+      </div>
+    </article>
+    <article class="mode mode-b">
+      <canvas id="pan" class="scene" role="img" aria-label="A sky panorama turning with the phone, with a compass along the bottom"></canvas>
+      <div class="mode-body">
+        <h3><span class="mono tag">02</span> Sky View</h3>
+        <p class="sub mono">no camera &middot; no internet</p>
+        <ul class="steps">
+          <li><b>A real sky map.</b> NASA's Deep Star Maps 2020 at 8192 &times; 4096, drawn on a 3D sphere on the GPU.</li>
+          <li><b>True north.</b> Aligned with the offline NOAA WMM-2025 magnetic model, so it lines up with the real sky.</li>
+          <li><b>Live solar system.</b> The Sun, the Moon with its phase, and Mercury to Neptune, computed on the phone.</li>
+          <li><b>More detail if you want it.</b> Optional 16K and 32K maps download in the background, are checked with SHA-256, and stay offline.</li>
+        </ul>
+      </div>
+    </article>
+  </section>
+
+  <!-- 5. Tools as an index list. -->
+  <section class="tools-sec" id="tools" aria-labelledby="tools-title">
+    <div class="tools-head">
+      <p class="eyebrow mono"><span class="idx">(04)</span> Observing tools</p>
+      <h2 id="tools-title" data-scramble>Made for a dark field, not a desk.</h2>
+    </div>
+    <ul class="tools">
+      <li><span class="n mono">.01</span><h3 data-hover>Time Machine</h3><p>Scrub &plusmn;12 hours, step by an hour or a day, or run a 300&times; timelapse.</p></li>
+      <li><span class="n mono">.02</span><h3 data-hover>Night vision</h3><p>A red mode that keeps your eyes adjusted to the dark.</p></li>
+      <li><span class="n mono">.03</span><h3 data-hover>Search and guide</h3><p>Find any object, then follow an arrow around the screen edge to it.</p></li>
+      <li><span class="n mono">.04</span><h3 data-hover>Observing events</h3><p>Lunar phases for 2025&ndash;2030 and major meteor showers, with opt-in reminders.</p></li>
+      <li><span class="n mono">.05</span><h3 data-hover>Solar system explorer</h3><p>Planet positions for any date from 1950 to 2050, then jump to them in Sky View.</p></li>
+      <li><span class="n mono">.06</span><h3 data-hover>Home screen widgets</h3><p>Moon phase, next event, and tonight's astronomical darkness window.</p></li>
+      <li><span class="n mono">.07</span><h3 data-hover>Cosmic Highlights</h3><p>Hand-picked NASA and ESA images with captions, credits and sources.</p></li>
+      <li><span class="n mono">.08</span><h3 data-hover>Location picker</h3><p>No GPS? Enter coordinates or pick a preset place.</p></li>
+    </ul>
+  </section>
+
+  <!-- 6. Tonight's real moon phase. -->
+  <section class="moon-sec" id="moon" aria-labelledby="moon-title">
+    <div class="moon-copy">
+      <p class="eyebrow mono"><span class="idx">(05)</span> Tonight</p>
+      <h2 id="moon-title" data-scramble>The moon, right now.</h2>
+      <p>Worked out in your browser from the date, the same way the app does it on your phone.</p>
+      <dl class="moon-facts mono">
+        <div><dt>phase</dt><dd id="moon-phase">&mdash;</dd></div>
+        <div><dt>lit</dt><dd id="moon-lit">&mdash;</dd></div>
+        <div><dt>age</dt><dd id="moon-age">&mdash;</dd></div>
+        <div><dt>next full</dt><dd id="moon-full">&mdash;</dd></div>
+      </dl>
+    </div>
+    <canvas id="luna" class="luna" role="img" aria-label="The moon drawn in ASCII characters with tonight's phase"></canvas>
+  </section>
+
+  <!-- 7. Data sources. -->
+  <section class="data-sec" id="data" aria-labelledby="data-title">
+    <p class="eyebrow mono"><span class="idx">(06)</span> Data</p>
+    <h2 id="data-title" data-scramble>Where the sky comes from.</h2>
+    <dl class="sources">
+      <div><dt class="mono">sky map</dt><dd><a href="https://svs.gsfc.nasa.gov/4851/">NASA Deep Star Maps 2020</a>, NASA/GSFC Scientific Visualization Studio, with ESA/Gaia/DPAC data.</dd></div>
+      <div><dt class="mono">stars &amp; constellations</dt><dd><a href="https://github.com/ofrohn/d3-celestial">d3-celestial</a> (BSD-3-Clause, Hipparcos astrometry) with IAU Working Group on Star Names names.</dd></div>
+      <div><dt class="mono">deep-sky objects</dt><dd>OpenNGC by Mattia Verga, CC BY-SA 4.0.</dd></div>
+      <div><dt class="mono">solar system</dt><dd>NASA JPL orbital elements, Meeus lunar theory, NOAA/NCEI WMM-2025.</dd></div>
+      <div><dt class="mono">survey images</dt><dd>DSS2 and others via CDS hips2fits, NASA SkyView and STScI. Hubble and Webb data via ESA ESASky and MAST.</dd></div>
+    </dl>
+  </section>
+
+  <!-- 8. A small orrery with a date you can speed up. -->
+  <section class="orbit-sec" id="orbits" aria-labelledby="orbit-title">
+    <div class="orbit-head">
+      <p class="eyebrow mono"><span class="idx">(07)</span> Time machine</p>
+      <h2 id="orbit-title" data-scramble>Run the planets forward.</h2>
+      <div class="orbit-ctl mono">
+        <output id="orbit-date">----</output>
+        <label>speed <input id="orbit-speed" type="range" min="-120" max="120" value="12" step="1" aria-label="Days per second"></label>
+        <span id="orbit-rate">12 d/s</span>
+        <button id="orbit-now" class="btn btn-sm" type="button">Now</button>
+      </div>
+    </div>
+    <canvas id="orrery" class="orrery" role="img" aria-label="The Sun with Mercury to Saturn on their orbits, moving through time. Spacing is not to scale."></canvas>
+    <p class="orbit-note mono">mean orbits &middot; spacing not to scale</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <p class="foot-big" aria-hidden="true">NightSky</p>
+  <div class="foot-row mono">
+    <span>MIT licensed &middot; &copy; 2026 Hemant Sharma &middot; NASA does not endorse NightSky.</span>
+    <span><a href="https://github.com/HSAlpha-Code/NightSky">GitHub</a> &middot; <a href="mailto:hemantsharma.devs@gmail.com">hemantsharma.devs@gmail.com</a></span>
+  </div>
+</footer>
+<script src="sky-data.js"></script>
+<script src="ascii.js"></script>
+</body>
+</html>

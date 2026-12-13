@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../settings.dart';
+import '../systems/catalog.dart';
 import 'astro_math.dart';
 import 'ephemeris.dart';
 import 'sky_catalog.dart';
@@ -15,6 +16,7 @@ class SkyLayerVisibility {
   const SkyLayerVisibility({
     this.milkyWay = true,
     this.stars = true,
+    this.systems = false,
     this.constellations = true,
     this.solarSystem = true,
     this.deepSky = true,
@@ -24,6 +26,7 @@ class SkyLayerVisibility {
 
   final bool milkyWay;
   final bool stars;
+  final bool systems;
   final bool constellations;
   final bool solarSystem;
   final bool deepSky;
@@ -33,6 +36,7 @@ class SkyLayerVisibility {
   SkyLayerVisibility copyWith({
     bool? milkyWay,
     bool? stars,
+    bool? systems,
     bool? constellations,
     bool? solarSystem,
     bool? deepSky,
@@ -42,6 +46,7 @@ class SkyLayerVisibility {
       SkyLayerVisibility(
         milkyWay: milkyWay ?? this.milkyWay,
         stars: stars ?? this.stars,
+        systems: systems ?? this.systems,
         constellations: constellations ?? this.constellations,
         solarSystem: solarSystem ?? this.solarSystem,
         deepSky: deepSky ?? this.deepSky,
@@ -54,6 +59,7 @@ class SkyLayerVisibility {
       other is SkyLayerVisibility &&
       other.milkyWay == milkyWay &&
       other.stars == stars &&
+      other.systems == systems &&
       other.constellations == constellations &&
       other.solarSystem == solarSystem &&
       other.deepSky == deepSky &&
@@ -64,6 +70,7 @@ class SkyLayerVisibility {
   int get hashCode => Object.hash(
         milkyWay,
         stars,
+        systems,
         constellations,
         solarSystem,
         deepSky,
@@ -115,6 +122,7 @@ class SkySceneRenderer {
     required this.layers,
     required this.nightVision,
     this.catalog,
+    this.systems,
     this.solarSystem,
     this.curatedIds = const {},
     this.selectedObject,
@@ -126,6 +134,7 @@ class SkySceneRenderer {
   final SkyLayerVisibility layers;
   final bool nightVision;
   final SkyCatalog? catalog;
+  final SystemCatalog? systems;
   final SolarSystemSnapshot? solarSystem;
   final Set<String> curatedIds;
   final SkyObject? selectedObject;
@@ -178,6 +187,19 @@ class SkySceneRenderer {
     }
     if (cat != null && layers.stars) {
       _paintStars(canvas, size, cat, labels);
+    }
+    if (layers.systems || (layers.stars && camera.fovDeg <= 6)) {
+      final ink = Paint()..color = _tint(const Color(0xff75e1d3))
+        ..style = PaintingStyle.stroke..strokeWidth = 1.2;
+      for (final host in systems?.recorded ?? const <Host>[]) {
+        final pt = camera.projectIcrs(host.direction, size);
+        if (pt == null || !_inScreen(pt,size,6)) continue;
+        canvas.drawCircle(pt, 4, ink);
+        if (camera.fovDeg <= 12 || (host.magnitude ?? 99) < 5) {
+          labels.add(_LabelCandidate(text:host.name, anchor:pt, offsetY:7,
+              color:ink.color, fontSize:11, priority:25));
+        }
+      }
     }
     if (solarSystem != null && layers.solarSystem) {
       _paintSolarSystem(canvas, size, solarSystem!, labels);
@@ -679,6 +701,15 @@ class SkySceneRenderer {
       }
     }
 
+    if (layers.systems || (layers.stars && camera.fovDeg <= 6)) {
+      for (final host in systems?.recorded ?? const <Host>[]) {
+        final pt = camera.projectIcrs(host.direction,size);
+        if (pt != null && (tapPoint-pt).distance <= maxRadiusPx) {
+          consider(host.object, bonusPx:5);
+        }
+      }
+    }
+    if (selectedObject?.kind == SkyBodyKind.star) consider(selectedObject!, bonusPx:6);
     if (best == null && cat != null && layers.constellations) {
       for (final c in cat.constellations) {
         consider(cat.constellationObject(c), bonusPx: -4);

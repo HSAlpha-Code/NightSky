@@ -1,18 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'screens/legal_screen.dart';
-
-/// Consent lasts for this app session and applies only to the receiving server.
-class UploadConsent {
-  String? _server;
-
-  bool covers(String server) => _server == server;
-  void accept(String server) => _server = server;
-  void revoke() => _server = null;
-}
-
-final uploadConsentProvider = Provider<UploadConsent>((ref) => UploadConsent());
 
 Future<bool> requestUploadConsent(BuildContext context, String server) async =>
     await showDialog<bool>(
@@ -31,6 +19,7 @@ Future<bool> requestUploadConsent(BuildContext context, String server) async =>
                 'The server processes these to identify the sky and fetch survey images. '
                 'Your IP address is also visible to the server and its hosting provider. '
                 'If auto-capture is enabled, each capture sends this data. '
+                'NightSky remembers your choice for this server. You can revoke it in Settings. '
                 'Avoid photographing people or private information. '
                 'You can cancel and use Sky View without uploading a photo.',
               ),

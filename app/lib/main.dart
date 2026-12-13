@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'curated.dart';
+import 'reports.dart';
 import 'screens/camera_screen.dart';
 import 'settings.dart';
 import 'legal_notices.dart';
@@ -46,10 +47,17 @@ class NightSkyAppShell extends ConsumerStatefulWidget {
 
 class _NightSkyAppShellState extends ConsumerState<NightSkyAppShell> {
   final navigator = GlobalKey<NavigatorState>();
+  late final AppLifecycleListener _lifecycle;
+
+  void _checkFeedback() {
+    ref.read(feedbackReminderProvider.notifier).onForeground(DateTime.now());
+  }
 
   @override
   void initState() {
     super.initState();
+    _checkFeedback();
+    _lifecycle = AppLifecycleListener(onResume: _checkFeedback);
     if (androidObserving) {
       observingChannel.setMethodCallHandler((call) async {
         if (call.method == 'destinationReady') await _openPending();
@@ -72,6 +80,7 @@ class _NightSkyAppShellState extends ConsumerState<NightSkyAppShell> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     if (androidObserving) observingChannel.setMethodCallHandler(null);
     super.dispose();
   }

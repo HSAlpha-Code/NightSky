@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NightSky · Report inbox</title>
+  <link rel="icon" href="/orbit.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <strong class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M23 23A15 15 0 0 1 9 3a15 15 0 1 0 20 19z"/><path d="M22 0q1 9 9 10-8 1-9 10-1-9-9-10 8-1 9-10"/></svg>NightSky</strong>
+    <span>Admin</span>
+    <button id="logout" hidden>Sign out</button>
+  </header>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <main id="welcome">
+    <img src="/orbit.svg" width="480" height="480" alt="">
+    <form id="login" method="post" action="/api/session">
+      <p class="eyebrow">Owner access</p>
+      <h1>Report inbox</h1>
+      <p>Sign in to review bug reports and feedback from NightSky users.</p>
+      <label for="username">Username</label>
+      <input required id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label for="password">Password</label>
+      <input required id="password" name="password" type="password" autocomplete="current-password">
+      <button class="primary">Sign in <span aria-hidden="true">→</span></button>
+    </form>
+  </main>
+  <main id="inbox" hidden>
+    <section class="bar">
+      <h1>Report inbox</h1>
+      <button id="refresh">Refresh</button>
+    </section>
+    <section class="tools" aria-label="Filter reports">
+      <div id="filters">
+        <button data-filter="all" aria-pressed="true">All</button>
+        <button data-filter="bug">Bugs</button>
+        <button data-filter="feedback">Feedback</button>
+      </div>
+      <select id="status" aria-label="Report status">
+        <option value="all">All statuses</option>
+        <option value="open">Open</option>
+        <option value="resolved">Resolved</option>
+      </select>
+      <input id="search" type="search" placeholder="Search loaded reports" aria-label="Search loaded reports">
+    </section>
+    <p id="summary" aria-live="polite"></p>
+    <section id="list" aria-label="Reports"></section>
+    <div id="empty" hidden>
+      <img src="/orbit.svg" alt="" width="160" height="160">
+      <h2>No reports yet</h2>
+      <p>New submissions will appear here.</p>
+    </div>
+    <button id="more" hidden>Load older reports</button>
+  </main>
+  <noscript>Enable JavaScript to sign in.</noscript>
+</body>
+</html>

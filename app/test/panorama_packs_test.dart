@@ -164,6 +164,43 @@ void main() {
     },
   );
 
+  test('rejects an oversized manifest before requesting tiles', () async {
+    backend.handlers['GET ${prefix}manifest.json'] = (_) =>
+        ResponseBody.fromString(
+          '${jsonEncode(manifest())}${' ' * (256 * 1024)}',
+          200,
+        );
+
+    await container
+        .read(panoramaPacksProvider.notifier)
+        .install(PanoramaResolution.sixteenK);
+
+    expect(container.read(panoramaPacksProvider).error, isNotNull);
+    expect(backend.requests.map((request) => request.uri.path), [
+      '${prefix}manifest.json',
+    ]);
+  });
+
+  test('stops reading an oversized tile and removes partial data', () async {
+    final cancelled = Completer<void>();
+    final body = Stream<Uint8List>.multi((stream) {
+      stream.onCancel = cancelled.complete;
+      stream.add(Uint8List(payload.length + 1));
+      // Leave the response open so this can only finish by cancelling it.
+    });
+    backend.handlers['GET ${prefix}0_0.webp'] = (_) => ResponseBody(body, 200);
+
+    await container
+        .read(panoramaPacksProvider.notifier)
+        .install(PanoramaResolution.sixteenK)
+        .timeout(const Duration(seconds: 5));
+    await cancelled.future.timeout(const Duration(seconds: 5));
+
+    expect(container.read(panoramaPacksProvider).error, isNotNull);
+    expect(File('${root.path}/16k/0_0.webp.part').existsSync(), isFalse);
+    expect(File('${root.path}/16k/manifest.json').existsSync(), isFalse);
+  });
+
   test(
     'corrupt download keeps 8K active and retry reuses verified completed tiles',
     () async {

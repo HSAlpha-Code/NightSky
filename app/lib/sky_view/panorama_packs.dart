@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -12,6 +13,7 @@ import 'panorama_background.dart';
 /// Versioned public release assets; independent of the user's API server.
 const panoramaReleaseUrl =
     'https://github.com/HSAlpha-Code/NightSky/releases/download/panorama-nasa2020-v1';
+const _manifestByteLimit = 256 * 1024;
 
 String panoramaAssetUrl(PanoramaResolution resolution, String filename) =>
     '$panoramaReleaseUrl/nasa2020-${resolution.k}k-$filename';
@@ -311,12 +313,35 @@ class PanoramaPacksNotifier extends Notifier<PanoramaPackState> {
       final dir = await folder(resolution);
       await dir.create(recursive: true);
       final dio = ref.read(panoramaDioProvider);
-      final response = await dio.get<String>(
-        panoramaAssetUrl(resolution, 'manifest.json'),
-        cancelToken: token,
-        options: Options(responseType: ResponseType.plain),
-      );
-      final json = jsonDecode(response.data!) as Map<String, dynamic>;
+      // Match the Android worker's transfer limits before buffering or writing.
+      Future<void> fetch(
+        String name,
+        int limit,
+        FutureOr<void> Function(Uint8List chunk, int received) consume,
+      ) async {
+        final response = await dio.get<ResponseBody>(
+          panoramaAssetUrl(resolution, name),
+          cancelToken: token,
+          options: Options(responseType: ResponseType.stream),
+        );
+        var received = 0;
+        await for (final chunk in response.data!.stream) {
+          if (token.isCancelled) throw token.cancelError!;
+          received += chunk.length;
+          if (received > limit) {
+            throw const FormatException('Download exceeds expected size');
+          }
+          await consume(chunk, received);
+        }
+      }
+
+      final manifestBytes = BytesBuilder();
+      await fetch('manifest.json', _manifestByteLimit, (chunk, _) {
+        manifestBytes.add(chunk);
+      });
+      final json =
+          jsonDecode(utf8.decode(manifestBytes.takeBytes()))
+              as Map<String, dynamic>;
       final pack = PanoramaPack(resolution, json);
       var completed = 0;
       var nextTile = 0;
@@ -340,22 +365,22 @@ class PanoramaPacksNotifier extends Notifier<PanoramaPackState> {
 
       Future<void> downloadTile(Map<String, dynamic> tile) async {
         if (token.isCancelled) throw token.cancelError!;
-        final file = File('${dir.path}/${tile['file']}');
+        final name = tile['file'] as String;
+        final expected = tile['bytes'] as int;
+        final file = File('${dir.path}/$name');
         if (!await _matches(file, tile)) {
           final temporary = File('${file.path}.part');
           try {
-            await dio.download(
-              panoramaAssetUrl(resolution, tile['file'] as String),
-              temporary.path,
-              cancelToken: token,
-              onReceiveProgress: (received, total) {
-                receivedByTile[tile['file'] as String] = received.clamp(
-                  0,
-                  tile['bytes'] as int,
-                );
+            final output = await temporary.open(mode: FileMode.write);
+            try {
+              await fetch(name, expected, (chunk, received) async {
+                await output.writeFrom(chunk);
+                receivedByTile[name] = received;
                 updateProgress();
-              },
-            );
+              });
+            } finally {
+              await output.close();
+            }
             if (!await _matches(temporary, tile)) {
               throw const FormatException('Download checksum mismatch');
             }
@@ -366,8 +391,8 @@ class PanoramaPacksNotifier extends Notifier<PanoramaPackState> {
             if (await temporary.exists()) await temporary.delete();
           }
         }
-        completed += tile['bytes'] as int;
-        receivedByTile.remove(tile['file']);
+        completed += expected;
+        receivedByTile.remove(name);
         updateProgress();
       }
 

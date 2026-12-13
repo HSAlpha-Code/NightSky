@@ -22,6 +22,8 @@ venv/
 !.env.example
 !.env.*.example
 app/build/
+app/android/build/
+app/android/.kotlin/
 app/.dart_tool/
 app/.flutter-plugins-dependencies
 app/android/local.properties

@@ -6,8 +6,10 @@ night sky driven by the phone's orientation sensors, with no camera or internet 
 Notable objects show up as tappable markers; tapping one opens rich facts, Curated Cosmic
 Highlights, or a close-up from Hubble, JWST or any survey.
 
-- `backend/`: Django REST API (plate solving, survey images, landmarks, Hubble/JWST mosaics)
+- `backend-rust/`: production astronomy API (plate solving, survey images, landmarks, Hubble/JWST mosaics)
+- `backend/`: Django fallback and catalog management
 - `app/`: Flutter Android app (Camera plate-solving mode + offline 3D Sky View mode)
+- `inbox/`: [owner dashboard and report API](inbox/README.md) on a separate Vercel project
 - `local_tools/curator/`: local-only tool for managing curated highlights (never deployed)
 
 ## Modes
@@ -28,8 +30,7 @@ Highlights, or a close-up from Hubble, JWST or any survey.
 - **No camera & fully offline**: Renders NASA's Deep Star Maps 2020 panorama on a 3D GPU
   sky sphere (`app/shaders/sky_sphere.frag`, with automatic `Canvas.drawVertices` fallback),
   aligned to true astronomical north via offline NOAA WMM-2025 geomagnetic declination. Phones
-  without a working camera can enable **Start in Sky View** in Settings to skip camera setup
-  completely.
+  without a working camera can choose **Use Sky View** from the camera recovery screen.
 - **Bundled sky layers**:
   - `assets/sky/nasa_2020_east.webp` + `nasa_2020_west.webp`: NASA SVS #4851's corrected
     Galactic star map at **8192 x 4096 (8K)**, split into two 4096 x 4096 hemispheres.
@@ -92,19 +93,40 @@ view for objects that have them. They are managed with the local curator tool
 (`local_tools/curator/README.md`, needs `ENABLE_CURATOR=1`) and shipped as a read-only bundle in
 `backend/curated_bundle/`. Publish new ones by exporting, committing and pushing.
 
+## Feedback and bug reports
+
+**Settings → Help & feedback** offers **Send feedback** and **Report a bug** at any time.
+After 72 hours from first use of a build with this feature, the next launch or resume
+can show a one-time invitation in Settings or on an idle camera preview. Users can
+defer it for a week or dismiss it. Sending feedback also stops the invitation.
+The reminder stays on the device. Only tapping Send makes a report request.
+
+Messages go to the private [NightSky inbox](https://nightsky-inbox.vercel.app).
+The astronomy server setting does not affect reports. For a test build, pass
+`--dart-define=REPORTS_URL=https://your-test-host.example/api/reports` to Flutter.
+
 ## Local development
 
-**Backend**
+Choose the [Rust API](backend-rust/README.md) for production parity. Use Django
+for the curator, catalog management commands, or comparison with Rust.
+
+**Django backend** (Python 3.12, matching Vercel)
 ```powershell
 cd backend
-python -m venv .venv
-.venv\Scripts\pip install -r requirements-dev.txt     # tetra3 is fetched from GitHub (~50 MB)
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
 copy .env.example .env
 .venv\Scripts\python manage.py runserver 127.0.0.1:8000
 ```
 All settings are environment variables, documented in `backend/.env.example`. Handy commands:
 `manage.py test`, `manage.py fetch_catalogs`, `manage.py cutout 83.82 -5.39 2.0 -o orion.jpg`.
-To self-host elsewhere: `gunicorn config.wsgi -w 2 --threads 4 --timeout 300`.
+For self-hosting Django on Linux, set `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY`, and
+`DJANGO_ALLOWED_HOSTS`, then run `gunicorn config.wsgi:application -w 2 --threads 4 --timeout 300`.
+Set `CACHE_BACKEND=redis` and `CACHE_LOCATION` to use a shared Redis instance.
+With trusted reverse proxies, set `THROTTLE_NUM_PROXIES` to the forwarding hop count.
+The default is zero on a direct server and one on Vercel.
+To update Python dependencies, edit `backend/requirements.in` and regenerate
+`requirements.txt` from `backend/` with the command at the top of that file.
 
 **App** (phone over USB, backend on port 8000)
 ```powershell
@@ -112,29 +134,17 @@ adb reverse tcp:8000 tcp:8000
 cd app
 flutter run --dart-define=SERVER_URL=http://127.0.0.1:8000
 ```
+Use port `8080` in both commands when running Rust with its default bind address.
 Tests: `flutter test`. The app defaults to `https://nightsky-backend.vercel.app`; change it in
 Settings or at build time with `--dart-define=SERVER_URL=...`.
 
 ## Deployment
 
 ### Backend on Vercel
-The APK targets `https://nightsky-backend.vercel.app`, so name the project **`nightsky-backend`**
-(or rebuild the APK with your own URL).
-
-1. Push the repo to GitHub. `backend/data/catalogs/` must be committed.
-2. At <https://vercel.com/new>, import it and set **Root Directory** to `backend`.
-3. Add environment variables:
-   - `DJANGO_SECRET_KEY`: a random string (`python -c "import secrets; print(secrets.token_urlsafe(50))"`)
-   - `DJANGO_ALLOWED_HOSTS`: `.vercel.app`
-   - optional `CACHE_BACKEND=redis` and `CACHE_LOCATION=redis://...` for a shared cache
-4. Deploy, then check `/` returns `{"status": "ok"}` and `/api/providers` lists the sources.
-
-CLI alternative: `npm i -g vercel`, then in `backend/` run `vercel link`, `vercel env add ...`,
-`vercel --prod`. Later pushes to `main` redeploy automatically.
-
-Good to know: requests may run up to 300 s (`vercel.json`, region `fra1`; use `bom1` for India);
-cold starts add ~5–15 s; the default cache is per-instance memory; gold "has Hubble/Webb image"
-markers may fill in over a few refreshes; only `/tmp` is writable.
+The Flutter app defaults to `https://nightsky-backend.vercel.app`. The existing
+Vercel project serves the Rust backend from `backend-rust`. Follow the
+[backend deployment runbook](backend-rust/VERCEL.md) for checks, production
+promotion, and the Django rollback procedure.
 
 ### Android APK
 Build a signed release (bump `version` in `app/pubspec.yaml` first; the `+N` must increase):
@@ -178,6 +188,18 @@ Android rotation-vector convention (device → world ENU; the rear camera looks 
 
 
 ## Offline observing tools
+
+### Planetary systems
+
+In Sky View search, choose **Planetary systems**, try a planet such as **TRAPPIST-1 e**, or open **Candidates & reports**. The optional planetary systems layer marks catalogue hosts. Close zoom (6° or less) also reveals them with the stars layer enabled. Selecting a system opens the star detail page. The simulation works offline even when the DSS2 field cannot load.
+
+Hold and drag to rotate, pinch to zoom, and tap a body to inspect it. Double-tap a body to follow it or empty space to reset. Tap empty space for playback and view options. Orbits default to faint gray dots. The view menu also offers fading trails, solid paths, hidden paths, labels and an approximate habitable zone for single stars with luminosity estimates. Tap the status tag for the source and assumptions. Stars without a matching record offer an opt-in **Hypothetical** view. Moons, rings and debris in these views are generated.
+
+Run `python app/tool/sky_data/prepare_systems.py` from the repository root to refresh the bundled snapshot. Review the catalogue changes and run `flutter test test/systems_test.dart` under `app`. The generator uses the NASA Exoplanet Archive [composite table](https://exoplanetarchive.ipac.caltech.edu/docs/API_PS_columns.html) and [TESS planet candidates](https://exoplanetarchive.ipac.caltech.edu/docs/API_TOI_columns.html), the bundled IAU names, and two reviewed Exoplanet.eu reports. Candidates with a known host TIC or matching host name are skipped to avoid double counting. The archive's disputed flag is retained. A host entry describes the planet-bearing component or pair. Multiple hosts can belong to one stellar system.
+
+Orbits use compressed distances and periods, illustrative phases and tilts, and schematic star layouts. A missing separation is estimated from the period and stellar mass when possible. Unknowns use visual defaults. The green band uses [0.95–1.67 AU scaled by the square root of stellar luminosity](https://exoplanets.nasa.gov/internal_resources/3193/ExEP_Science_Gap_List_2025.pdf#page=54). It gives no information about the atmosphere or habitability of an individual planet.
+
+### Events and our Solar System
 
 Open the NightSky menu on the camera screen, or the calendar button in Sky View, for **Observing events** and **Solar system**. An event opens the chart at its UTC instant. Lunar events also select the Moon. Event details show the device's local time and approximate Sun and Moon altitudes for the selected or last saved coordinates. The shower times are predicted global maxima and can shift by hours. The app has no observing-site directory.
 

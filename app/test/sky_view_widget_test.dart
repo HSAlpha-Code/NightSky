@@ -150,6 +150,62 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
   });
 
+  testWidgets('time controls stay reachable after rotation on a small phone with large text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: makeContainer(),
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const SkyViewScreen(initialManualMode: true),
+      ),
+    ));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('time-machine-pill')));
+    await tester.pump();
+    await tester.ensureVisible(find.text('+1h'));
+    await tester.tap(find.text('+1h'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final panel = find.byKey(const Key('time-machine-panel'));
+    final search = find.byKey(const Key('sky-find-button'));
+    expect(tester.getTopLeft(panel).dy, greaterThan(tester.getBottomLeft(search).dy));
+    tester.view.physicalSize = const Size(540, 320);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(panel).dy, greaterThan(tester.getBottomLeft(search).dy));
+    await tester.ensureVisible(find.byTooltip('Close time controls'));
+    await tester.tap(find.byTooltip('Close time controls'));
+    await tester.pump();
+    expect(find.byKey(const Key('time-machine-pill')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 20));
+  });
+
+  testWidgets('picker still opens after stepping past the last supported year', (tester) async {
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: makeContainer(),
+      child: MaterialApp(
+        home: SkyViewScreen(initialManualMode: true, initialUtc: DateTime(2050, 12, 31, 12)),
+      ),
+    ));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('time-machine-pill')));
+    await tester.pump();
+    await tester.tap(find.text('+1d'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Pick date & time'));
+    await tester.pump();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 20));
+  });
+
   testWidgets('pinch zoom reaches 2 degrees in Sky View', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;

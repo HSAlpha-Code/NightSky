@@ -74,6 +74,9 @@ class QuaternionTests(SimpleTestCase):
         with self.assertRaises(SensorError):
             matrix_from_list([1, 0, 0, 0, 1, 0, 0, 0, 0])
 
+    def test_shear_is_not_a_rotation_even_with_unit_determinant(self):
+        with self.assertRaises(SensorError):
+            matrix_from_list([-1, 0, 1, 0, 1, 0, 0, 0, -1])
 
 
 class PointingReferenceTests(SimpleTestCase):

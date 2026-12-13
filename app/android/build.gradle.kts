@@ -28,6 +28,17 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// Kotlin's incremental cache cannot relativize plugin sources on another
+// Windows drive to the app. Override only those modules after plugin setup.
+gradle.projectsEvaluated {
+    subprojects.filter { it.projectDir.toPath().root != rootProject.projectDir.toPath().root }
+        .forEach { module ->
+            module.tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+                incremental = false
+            }
+        }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

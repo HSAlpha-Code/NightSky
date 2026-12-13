@@ -51,6 +51,34 @@ double _altFromSensors(List<double> r) {
 }
 
 void main() {
+  testWidgets('location stays optional when both GPS and the last fix fail', (tester) async {
+    const channel = MethodChannel('flutter.baseflow.com/geolocator');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      throw PlatformException(code: 'LOCATION_UPDATE_FAILURE');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect(await LocationService().current(), isNull);
+    expect(calls, ['getCurrentPosition', 'getLastKnownPosition']);
+  });
+
+  testWidgets('revoked location permission discards the warmed GPS fix', (tester) async {
+    const channel = MethodChannel('flutter.baseflow.com/geolocator');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final service = LocationService();
+    var permitted = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (!permitted) throw PlatformException(code: 'PERMISSION_DENIED');
+      return {'latitude': 10.0, 'longitude': 12.0};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect((await service.current())?.latitude, 10.0);
+    permitted = false;
+    expect(await service.current(), isNull);
+  });
+
   group('accelerometer + compass orientation (no gyroscope)', () {
     test('recovers where the camera points', () {
       for (final (alt, az) in [(10.0, 0.0), (45.0, 120.0), (-20.0, 250.0), (75.0, 300.0)]) {

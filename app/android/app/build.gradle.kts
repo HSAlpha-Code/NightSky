@@ -63,6 +63,11 @@ flutter {
 
 dependencies {
     implementation("androidx.work:work-runtime:2.11.2")
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("The camera stack must resolve a version patched for GHSA-xxph-c9ww-hj94.")
+        }
+    }
     testImplementation("junit:junit:4.13.2")
 }
 

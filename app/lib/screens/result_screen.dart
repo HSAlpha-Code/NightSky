@@ -42,6 +42,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     final hasLandmarks = s.skyImage != null && landmarkCount > 0;
 
     final shortLandscape = MediaQuery.sizeOf(context).height < 460;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 17;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -65,7 +66,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                   'Your sky',
                   style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.2),
                 ),
-                if (hasLandmarks && !s.busy)
+                if (hasLandmarks && !s.busy && !largeText)
                   Text(
                     '$landmarkCount ${landmarkCount == 1 ? 'object' : 'objects'} in field',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -145,12 +146,17 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
     return Column(children: [
       if (s.imageError != null)
-        Notice(
-          icon: Icons.cloud_off,
-          color: Colors.redAccent,
-          text: '${s.imageError!.message} Showing your original photo.',
-          action: 'Retry',
-          onTap: session.retry,
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.35),
+          child: SingleChildScrollView(
+            child: Notice(
+              icon: Icons.cloud_off,
+              color: Colors.redAccent,
+              text: '${s.imageError!.message} Showing your original photo.',
+              action: 'Retry',
+              onTap: session.retry,
+            ),
+          ),
         ),
       Expanded(
         child: Padding(
@@ -263,6 +269,10 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     final surveyActive = _split <= 0.08;
     final photoActive = _split >= 0.92;
     final compact = MediaQuery.sizeOf(context).height < 460;
+    // Preserve a usable drag target when endpoint labels would crowd the track.
+    final media = MediaQuery.of(context);
+    final iconOnly = media.size.width - media.padding.horizontal <
+        200 + media.textScaler.scale(12) * 14;
 
     return Padding(
       padding: compact
@@ -283,6 +293,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                 _CompareEndpointButton(
                   icon: Icons.auto_awesome_outlined,
                   label: 'Survey',
+                  iconOnly: iconOnly,
                   active: surveyActive,
                   onPressed: () => _setSplit(0),
                 ),
@@ -307,6 +318,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                 _CompareEndpointButton(
                   icon: Icons.photo_camera_outlined,
                   label: 'My photo',
+                  iconOnly: iconOnly,
                   active: photoActive,
                   onPressed: () => _setSplit(1),
                 ),
@@ -371,18 +383,29 @@ class _CompareEndpointButton extends StatelessWidget {
   const _CompareEndpointButton({
     required this.icon,
     required this.label,
+    required this.iconOnly,
     required this.active,
     required this.onPressed,
   });
 
   final IconData icon;
   final String label;
+  final bool iconOnly;
   final bool active;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (iconOnly) {
+      return IconButton(
+        tooltip: label,
+        icon: Icon(icon),
+        isSelected: active,
+        color: active ? scheme.primary : Colors.white70,
+        onPressed: onPressed,
+      );
+    }
     return Material(
       color: active ? scheme.primary.withValues(alpha: 0.22) : Colors.transparent,
       borderRadius: BorderRadius.circular(14),

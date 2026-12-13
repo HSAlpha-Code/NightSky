@@ -4,6 +4,16 @@ NightSky is an independent astronomy app. NASA, ESA, CSA, STScI, CDS and other
 organisations listed as data sources do not sponsor or endorse the app.
 
 Bundled catalogue data
+Planetary systems use the NASA Exoplanet Archive, operated by the California
+Institute of Technology under contract with NASA through the Exoplanet Exploration
+Program. NightSky combines Planetary Systems Composite Parameters and TESS
+Objects of Interest with IAU star names and Hipparcos identifiers.
+https://exoplanetarchive.ipac.caltech.edu/
+Additional reports from the Extrasolar Planets Encyclopaedia
+https://exoplanet.eu/catalog/hip_560_b--10784/
+https://exoplanet.eu/catalog/hip_71639_b--12972/
+Orbital scenes are illustrations. NightSky generates hypothetical systems locally.
+
 Stars and constellation figures: d3-celestial, Copyright (c) 2015 Olaf Frohn,
 BSD-3-Clause. Source: https://github.com/ofrohn/d3-celestial
 NightSky converts/subsets upstream data into stars.bin and sky_catalog.json.

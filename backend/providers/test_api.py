@@ -53,6 +53,15 @@ class SkyImageEndpointTests(ApiTestCase):
         self.client.post("/api/sky-image", {**self.body, "ra": 83.8201}, format="json")
         self.assertEqual(mock_fetch.call_count, 1)  # rounded key -> cache hit
 
+    @patch.object(Hips2FitsProvider, "fetch_cutout", side_effect=[b"centre", b"east", b"wider"])
+    def test_closeups_keep_distinct_centres_and_scales(self, mock_fetch):
+        closeup = {**self.body, "fov": 0.001}
+        for changes, expected in [({}, b"centre"), ({"ra": 83.8204}, b"east"),
+                                  ({"fov": 0.0014}, b"wider"), ({}, b"centre")]:
+            response = self.client.post("/api/sky-image", {**closeup, **changes}, format="json")
+            self.assertEqual(response.content, expected)
+        self.assertEqual(mock_fetch.call_count, 3)
+
     @patch.object(NasaStarMapProvider, "fetch_cutout", side_effect=AssertionError("not expected"))
     @patch.object(Hips2FitsProvider, "fetch_cutout", return_value=JPEG)
     def test_no_coverage_falls_back(self, *_):

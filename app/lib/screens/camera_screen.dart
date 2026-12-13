@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models.dart';
+import '../reports.dart';
 import 'events_screen.dart';
 import 'solar_system_screen.dart';
 import '../sensors.dart';
@@ -16,6 +17,7 @@ import '../sky_math.dart';
 import '../state.dart';
 import '../upload_consent.dart';
 import '../widgets/camera_hints.dart';
+import '../widgets/feedback_invitation.dart';
 import '../widgets/glass.dart';
 import '../widgets/provider_picker.dart';
 import 'result_screen.dart';
@@ -43,6 +45,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   LocationStatus? _locationStatus;
   SensorAvailability? _sensors;
   bool _capturing = false;
+  bool _observing = false;
+  bool _inactive = false;
+  bool _startingCamera = false;
   bool _showTips = true;
   Timer? _shakeTimer;
   double _shake = 0;
@@ -57,8 +62,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       if (mounted) setState(() => _sensors = s);
     });
     _startSensors(ref.read(settingsProvider));
-    // Camera first, then location, so the two permission dialogs don't overlap.
-    _initCamera().then((_) => _initLocation());
+    _initCamera();
     _shakeTimer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
   }
 
@@ -77,21 +81,22 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   /// 4x a second: steadiness, the altitude/heading readout and auto-capture.
   void _tick() {
     if (!mounted) return;
+    // Count only time spent on the live preview toward the next photo.
+    if (_inactive || _capturing || _controller == null || ModalRoute.of(context)?.isCurrent != true) {
+      _steadySince = null;
+      return;
+    }
     final settings = ref.read(settingsProvider);
     final q = _orientation.engine.current;
     final shake = _orientation.shake();
     final steady = _orientation.hasData && shake <= settings.steadiness.maxShakeDeg;
     final now = DateTime.now();
-    _steadySince = steady ? (_steadySince ?? now) : null;
+    _steadySince = settings.autoCapture && steady ? (_steadySince ?? now) : null;
     setState(() {
       _shake = shake;
       _pointing = q == null ? null : cameraAltAzDeg(q);
     });
-    if (settings.autoCapture &&
-        _steadySince != null &&
-        now.difference(_steadySince!) >= autoCaptureHold &&
-        !_capturing &&
-        ModalRoute.of(context)?.isCurrent == true) {
+    if (_steadySince != null && now.difference(_steadySince!) >= autoCaptureHold) {
       _steadySince = null;
       _capture();
     }
@@ -106,12 +111,16 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _inactive = true;
+      _steadySince = null;
       final c = _controller;
       _controller = null;
       c?.dispose();
       if (mounted) setState(() {});
     } else if (state == AppLifecycleState.resumed) {
+      _inactive = false;
+      if (_observing) return;
       if (_controller == null) _initCamera();
       if (_locationStatus != null && _locationStatus != LocationStatus.granted) {
         _initLocation();
@@ -120,25 +129,29 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   }
 
   Future<void> _initCamera() async {
+    if (!mounted || _inactive || _observing || _startingCamera || _controller != null) return;
+    _startingCamera = true;
+    CameraController? pending;
     try {
       final cameras = await availableCameras();
+      if (!mounted || _inactive || _observing) return;
       final back = cameras.where((c) => c.lensDirection == CameraLensDirection.back);
       if (back.isEmpty) {
-        if (mounted) setState(() => _cameraError = 'No rear camera found on this device.');
+        setState(() => _cameraError = 'No rear camera found on this device.');
         return;
       }
       _camera = back.first;
       final controller =
           CameraController(_camera!, ResolutionPreset.veryHigh, enableAudio: false);
+      pending = controller;
       await controller.initialize();
+      if (!mounted || _inactive || _observing) return;
       await controller.setFlashMode(FlashMode.off);
       _cameraFov ??= await CameraOptics.fieldOfViewDeg(_camera!);
-      if (!mounted) {
-        await controller.dispose();
-        return;
-      }
+      if (!mounted || _inactive || _observing) return;
       setState(() {
         _controller = controller;
+        pending = null;
         _cameraError = null;
         _cameraPermissionDenied = false;
       });
@@ -156,10 +169,17 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       if (mounted) {
         setState(() => _cameraError = 'Camera is not available on this device.');
       }
+    } finally {
+      _startingCamera = false;
+      await pending?.dispose();
+      // Request location after the camera permission dialog, including when
+      // initialization was interrupted and completed only after resuming.
+      if (_locationStatus == null && _controller != null) unawaited(_initLocation());
     }
   }
 
   Future<void> _initLocation() async {
+    if (!mounted || _observing || _inactive) return;
     try {
       final status = await _location.ensurePermission();
       if (!mounted) return;
@@ -167,6 +187,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       if (status == LocationStatus.granted) unawaited(_location.warmUp());
     } on MissingPluginException {
       // Desktop / unit test environments without geolocator plugin.
+    } on Exception {
+      // Location is optional even if the platform cannot resolve permission.
+      if (mounted) setState(() => _locationStatus = LocationStatus.denied);
     }
   }
 
@@ -176,8 +199,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     setState(() => _capturing = true);
     try {
       final server = ref.read(serverUrlProvider);
-      final consent = ref.read(uploadConsentProvider);
-      if (!consent.covers(server)) {
+      if (ref.read(settingsProvider).photoUploadServer != server) {
         final accepted = await requestUploadConsent(context, server);
         if (!mounted) return;
         if (!accepted) {
@@ -187,8 +209,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         }
         // The receiving server must still be the one named in the disclosure.
         if (ref.read(serverUrlProvider) != server) return;
-        consent.accept(server);
+        ref.read(settingsProvider.notifier).setPhotoUploadConsent(server);
       }
+      if (controller != _controller) return;
       // Orientation is the average of the moment just before the shutter.
       final quaternion = _orientation.averaged();
       final timestamp = DateTime.now().toUtc();
@@ -196,13 +219,23 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
           ? _location.current()
           : Future<Position?>.value(null);
       final file = await controller.takePicture();
-      final position = await positionFuture;
-      final raw = await file.readAsBytes();
-      // The camera plugin writes a temporary capture; keep only the in-memory session.
+      final Uint8List raw;
       try {
-        await File(file.path).delete();
-      } on FileSystemException {
-        // Android may already have removed the temporary capture.
+        raw = await file.readAsBytes();
+      } finally {
+        // Remove the temporary capture even when reading the photo fails.
+        try {
+          await File(file.path).delete();
+        } on FileSystemException {
+          // Android may already have removed the temporary capture.
+        }
+      }
+      final position = await positionFuture;
+      if (!mounted ||
+          controller != _controller ||
+          ref.read(serverUrlProvider) != server ||
+          ref.read(settingsProvider).photoUploadServer != server) {
+        return;
       }
       final meta = CaptureMetadata(
         timestampUtc: timestamp,
@@ -222,6 +255,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       await Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => const ResultScreen()));
+    } on FileSystemException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not read the photo. Try taking another one.')),
+        );
+      }
     } on CameraException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -242,6 +281,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       }
     });
     final ready = _cameraError == null && (_controller?.value.isInitialized ?? false);
+    final invite = ref.watch(feedbackReminderProvider) &&
+        ready &&
+        _locationStatus != null &&
+        !_capturing &&
+        !ref.watch(settingsProvider).autoCapture;
     // Full screen: the camera feed runs edge to edge (under the status and navigation bars)
     // and every control floats on top of it.
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -271,8 +315,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
               builder: (context, constraints) {
                 final isLandscape = constraints.maxWidth > constraints.maxHeight;
                 final bannerCards = [
+                  if (_cameraError != null) _cameraRecovery(),
                   for (final b in _banners())
                     Padding(padding: const EdgeInsets.only(bottom: 8), child: b),
+                  if (invite) const FeedbackInvitation(),
                   if (_showTips && ready)
                     CaptureTips(onClose: () => setState(() => _showTips = false)),
                 ];
@@ -305,14 +351,19 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(12, 4, 8, 10),
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  _providerPill(),
-                                  if (ready && _orientation.hasData) ..._readoutPills(),
-                                ],
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.42),
+                                child: SingleChildScrollView(
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      _providerPill(),
+                                      if (ready && _orientation.hasData) ..._readoutPills(),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -359,20 +410,32 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
           ? const EdgeInsets.fromLTRB(16, 4, 8, 6)
           : const EdgeInsets.fromLTRB(20, 8, 12, 12),
       child: Row(children: [
-        Flexible(
-          child: PopupMenuButton<String>(
-            tooltip: 'Observing events and solar system',
-            onSelected: (page) => _openObservingPage(page == 'events'
-                ? const EventsScreen() : const SolarSystemScreen()),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'events', child: Text('Observing events')),
-              PopupMenuItem(value: 'solar', child: Text('Solar system')),
-            ],
-            child: const Padding(padding: EdgeInsets.symmetric(vertical:12),
-              child: Text('NightSky ▾', overflow: TextOverflow.ellipsis)),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: PopupMenuButton<String>(
+              tooltip: 'Observing events and solar system',
+              onSelected: (page) => _openObservingPage(page == 'events'
+                  ? const EventsScreen() : const SolarSystemScreen()),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'events', child: Text('Observing events')),
+                PopupMenuItem(value: 'solar', child: Text('Solar system')),
+              ],
+              child: LayoutBuilder(builder: (context, constraints) {
+                if (constraints.maxWidth < MediaQuery.textScalerOf(context).scale(88)) {
+                  return const SizedBox.square(
+                    dimension: 44,
+                    child: Icon(Icons.calendar_month_outlined),
+                  );
+                }
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('NightSky ▾', maxLines: 1, overflow: TextOverflow.ellipsis),
+                );
+              }),
+            ),
           ),
         ),
-        const Spacer(),
         ModeSwitchPill(
           key: const Key('open-sky-view'),
           isSkyView: false,
@@ -484,6 +547,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   Future<void> _openSkyView() => _openObservingPage(const SkyViewScreen(openedFromCamera: true));
 
   Future<void> _openObservingPage(Widget page) async {
+    if (_observing || _capturing) return;
+    _observing = true;
     final c = _controller;
     _controller = null;
     await c?.dispose();
@@ -492,14 +557,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => page),
     );
+    _observing = false;
     if (mounted && _controller == null) {
       unawaited(_initCamera());
     }
   }
 
-  Widget _preview() {
-    if (_cameraError != null) {
-      return Center(
+  Widget _cameraRecovery() => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -516,13 +580,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
               OutlinedButton.icon(
                 onPressed: _openSkyView,
                 icon: const Icon(Icons.public, size: 18),
-                label: const Text('Use Sky View instead'),
+                label: const Text('Use Sky View'),
               ),
             ]),
           ]),
         ),
       );
-    }
+
+  Widget _preview() {
+    if (_cameraError != null) return const SizedBox.shrink();
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
       return const Center(child: CircularProgressIndicator());

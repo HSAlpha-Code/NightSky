@@ -71,7 +71,7 @@ class TimeMachineBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: Colors.white24),
         ),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 8, compact ? 4 : 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,

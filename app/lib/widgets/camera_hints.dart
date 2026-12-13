@@ -16,19 +16,26 @@ class InfoBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final message = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white)),
+    );
+    final button = action == null ? null : TextButton(onPressed: onTap, child: Text(action!));
     return Glass(
       padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-      child: Row(children: [
-        Icon(icon, size: 20, color: Colors.amberAccent),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white)),
-          ),
-        ),
-        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-      ]),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final stackAction = button != null &&
+            constraints.maxWidth < MediaQuery.textScalerOf(context).scale(300);
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Icon(icon, size: 20, color: Colors.amberAccent),
+            const SizedBox(width: 12),
+            Expanded(child: message),
+            if (button != null && !stackAction) button,
+          ]),
+          if (stackAction) Align(alignment: Alignment.centerRight, child: button),
+        ]);
+      }),
     );
   }
 }
@@ -97,9 +104,11 @@ class SteadyIndicator extends StatelessWidget {
           Icon(steady ? Icons.check_circle : Icons.pan_tool_alt_outlined,
               color: steady ? Colors.greenAccent : Colors.amber, size: 18),
         const SizedBox(width: 8),
-        Text(
-          steady ? (progress != null ? 'Steady, taking photo…' : 'Steady') : 'Hold steady…',
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Colors.white),
+        Flexible(
+          child: Text(
+            steady ? (progress != null ? 'Steady, taking photo…' : 'Steady') : 'Hold steady…',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Colors.white),
+          ),
         ),
       ]),
     );

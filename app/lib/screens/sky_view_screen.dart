@@ -19,6 +19,8 @@ import '../sky_view/sky_overlay_painter.dart';
 import '../sky_view/sky_sheets.dart';
 import '../sky_view/sky_sphere_painter.dart';
 import '../sky_view/time_machine_bar.dart';
+import '../systems/catalog.dart';
+import 'landmark_detail_screen.dart';
 import '../widgets/camera_hints.dart';
 import '../widgets/glass.dart';
 import 'camera_screen.dart';
@@ -82,6 +84,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
 
   List<double>? _displayQuaternion;
   Duration _lastTick = Duration.zero;
+  Duration _lastClockUpdate = Duration.zero;
 
   // Time Machine state: null offset + !_timelapsePlaying + initialUtc == null => live real-time clock.
   DateTime? _anchorUtc;
@@ -117,7 +120,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       }
     }
     _querySensors();
-    _initLocation();
+    if (!s.useManualLocation) _initLocation();
     _ticker = createTicker(_onTick)..start();
   }
 
@@ -229,6 +232,13 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     _lastTick = elapsed;
 
     var dirty = false;
+
+    // Manual mode can go indefinitely without a sensor or gesture rebuild.
+    // Refresh the live sky at the same cadence as the ephemeris cache.
+    if (_isLiveTime && elapsed - _lastClockUpdate >= const Duration(seconds: 5)) {
+      _lastClockUpdate = elapsed;
+      dirty = true;
+    }
 
     if (_timelapsePlaying) {
       _anchorUtc ??= DateTime.now().toUtc();
@@ -417,11 +427,17 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
 
   Future<void> _pickDateTime() async {
     final currentLocal = _effectiveUtc().toLocal();
+    final first = DateTime(1950);
+    final last = DateTime(2050, 12, 31);
+    // Scrubbing and step buttons can move past the date picker's boundaries.
+    final initial = currentLocal.isBefore(first)
+        ? first
+        : currentLocal.isAfter(last) ? last : currentLocal;
     final date = await showDatePicker(
       context: context,
-      initialDate: currentLocal,
-      firstDate: DateTime(1950),
-      lastDate: DateTime(2050, 12, 31),
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
@@ -479,6 +495,14 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
             _guideTarget = obj;
             _selectedObject = obj;
           });
+          if (obj.kind == SkyBodyKind.star &&
+              (ref.read(systemsProvider).value?.hosts.containsKey(obj.id) == true ||
+               obj.name.startsWith('HIP '))) {
+            Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => LandmarkDetailScreen(landmark: obj.toLandmark()!,
+                surveyCenter: (obj.raDeg,obj.decDeg)),
+            ));
+          }
         },
       ),
     );
@@ -564,6 +588,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       layers: layers,
       nightVision: settings.nightVision,
       catalog: catalog,
+      systems: ref.watch(systemsProvider).value,
       solarSystem: solar,
       curatedIds: curatedIds,
       selectedObject: _selectedObject,
@@ -583,6 +608,9 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
           tileCache.updateView(panoramaResolution, camera, viewSize,
               layers.milkyWay && shaderProgram != null);
           final isLandscape = viewSize.width > viewSize.height;
+          final safeHeight = math.max(0.0, viewSize.height - insets.vertical);
+          final compactTime = _timeExpanded &&
+              (safeHeight < 480 || MediaQuery.textScalerOf(context).scale(14) > 20);
           final guideInfo = _guideTarget == null
               ? null
               : camera.guideTowards(_guideTarget!.icrs, viewSize);
@@ -836,7 +864,14 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
                   left: insets.left + 12,
                   right: insets.right + 12,
                   bottom: insets.bottom + (isLandscape ? 4 : 8),
-                  child: isLandscape
+                  child: compactTime
+                      ? Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: safeHeight * 0.65),
+                            child: timeBar,
+                          ),
+                        )
+                      : isLandscape
                       ? Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [

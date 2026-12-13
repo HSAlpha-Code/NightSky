@@ -11,8 +11,8 @@ When you agree to use camera uploads, NightSky sends your captured sky photograp
 capture time, camera field of view, phone orientation and, when available and permitted,
 latitude, longitude and altitude to the server selected in Settings. These are used to
 identify the photographed sky and retrieve astronomical survey images. Auto-capture,
-if enabled, repeats this for each capture. Upload consent is requested again in a new
-app session, after revocation, or when the selected server changes.
+if enabled, repeats this for each capture. NightSky saves upload consent for the
+selected server across app restarts and asks again after revocation or a server change.
 
 The server and hosting provider can receive your IP address and request metadata.
 The backend queries astronomical image/catalogue services (including CDS, NASA SkyView,
@@ -21,6 +21,18 @@ processes your photograph on the selected backend; it does not send the photogra
 to those survey services. Opening source links launches an external website whose
 own privacy policy applies. Custom servers are operated by their respective owners;
 contact that operator for its retention practices before sending data there.
+
+Feedback and bug reports
+NightSky stores the reminder date and your dismissal choice on this device. A
+reminder does not send anything. When you tap Send, the report type, your text
+and any optional rating go to the NightSky developer at nightsky-inbox.vercel.app,
+regardless of your chosen astronomy server. No photo, location, logs or device ID
+are attached. Please leave out personal details. The hosting provider can receive
+your IP address and request metadata. The developer uses reports to improve the
+app and investigate problems. Reports include a receipt time and review status.
+They are stored privately on Vercel in Mumbai and scheduled for deletion after
+about 60 days. The developer can delete a report sooner. For deletion requests,
+use the contact above and include the approximate time and a short description.
 
 Sky View and device storage
 The bundled star map and astronomical calculations work on the device. Sky View uses

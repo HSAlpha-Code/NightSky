@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -248,10 +249,18 @@ void main() {
       expect(index!.has('NGC1976'), isTrue);
       expect(index.has('M31'), isFalse);
 
-      final second = backendWith(indexJson('v1', ['NGC1976']));
+      // Cached data can be visible before Dio dispatches the conditional request.
+      final revalidated = Completer<RequestOptions>();
+      final second = FakeBackend();
+      second.handlers['GET /api/curated/index/'] = (request) {
+        revalidated.complete(request);
+        return ResponseBody.fromString('', 304);
+      };
       final again = await load(container(second, store));
       expect(again!.has('NGC1976'), isTrue);
-      expect(second.requests.single.headers['If-None-Match'], '"v1"'); // 304, nothing re-downloaded
+      final request = await revalidated.future.timeout(const Duration(seconds: 5));
+      expect(request.headers['If-None-Match'], '"v1"');
+      expect(second.requests, hasLength(1));
     });
 
     test('offline: the cached index still works', () async {
@@ -276,8 +285,16 @@ void main() {
     test('a changed index replaces the old one', () async {
       final store = MemoryCacheStore();
       await load(container(backendWith(indexJson('v1', ['NGC1976'])), store));
-      final index = await load(container(backendWith(indexJson('v2', ['M31']), etag: '"v2"'), store));
-      expect(index!.has('M31'), isTrue);
+      final c = container(backendWith(indexJson('v2', ['M31']), etag: '"v2"'), store);
+      final updated = Completer<CuratedIndex>();
+      final subscription = c.listen(curatedIndexProvider, (_, next) {
+        if (next != null && next.version == 'v2' && !updated.isCompleted) {
+          updated.complete(next);
+        }
+      });
+      addTearDown(subscription.close);
+      final index = await updated.future.timeout(const Duration(seconds: 5));
+      expect(index.has('M31'), isTrue);
       expect(index.has('NGC1976'), isFalse);
     });
   });

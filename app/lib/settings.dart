@@ -178,6 +178,9 @@ class AppSettings {
     this.manualLongitude,
     this.manualLocationName,
     this.serverUrl,
+    this.photoUploadServer,
+    this.feedbackAfter,
+    this.feedbackDismissed = false,
   });
 
   /// Off (default): orientation from accelerometer + compass only, like Sky Map's
@@ -217,6 +220,20 @@ class AppSettings {
   /// Address the user saved in Settings; null = never changed, use [defaultServerUrl].
   final String? serverUrl;
 
+  /// Address named in the user's photo upload approval.
+  final String? photoUploadServer;
+
+  /// Local reminder only. No install ID or session history is collected.
+  final DateTime? feedbackAfter;
+  final bool feedbackDismissed;
+
+  AppSettings resetPreferences() => AppSettings(
+        serverUrl: serverUrl,
+        photoUploadServer: photoUploadServer,
+        feedbackAfter: feedbackAfter,
+        feedbackDismissed: feedbackDismissed,
+      );
+
   AppSettings copyWith({
     bool? useGyroscope,
     SensorSmoothing? smoothing,
@@ -235,6 +252,10 @@ class AppSettings {
     bool clearManualLocation = false,
     String? serverUrl,
     bool clearServerUrl = false,
+    String? photoUploadServer,
+    bool clearPhotoUploadConsent = false,
+    DateTime? feedbackAfter,
+    bool? feedbackDismissed,
   }) =>
       AppSettings(
         useGyroscope: useGyroscope ?? this.useGyroscope,
@@ -254,6 +275,10 @@ class AppSettings {
         manualLocationName:
             clearManualLocation ? null : (manualLocationName ?? this.manualLocationName),
         serverUrl: clearServerUrl ? null : serverUrl ?? this.serverUrl,
+        photoUploadServer:
+            clearPhotoUploadConsent ? null : photoUploadServer ?? this.photoUploadServer,
+        feedbackAfter: feedbackAfter ?? this.feedbackAfter,
+        feedbackDismissed: feedbackDismissed ?? this.feedbackDismissed,
       );
 
   Map<String, dynamic> toJson() => {
@@ -272,6 +297,9 @@ class AppSettings {
         if (manualLongitude != null) 'manualLongitude': manualLongitude,
         if (manualLocationName != null) 'manualLocationName': manualLocationName,
         if (serverUrl != null) 'serverUrl': serverUrl,
+        if (photoUploadServer != null) 'photoUploadServer': photoUploadServer,
+        if (feedbackAfter != null) 'feedbackAfter': feedbackAfter!.toUtc().toIso8601String(),
+        if (feedbackDismissed) 'feedbackDismissed': true,
       };
 
   /// Unknown or missing values fall back to the defaults (settings from older versions).
@@ -291,6 +319,8 @@ class AppSettings {
     final lon = coord('manualLongitude', -180, 180);
     final hasCoords = lat != null && lon != null;
     final locName = j['manualLocationName'];
+    final uploadServer = j['photoUploadServer'];
+    final feedbackAfter = j['feedbackAfter'];
     return AppSettings(
       useGyroscope: flag('useGyroscope', d.useGyroscope),
       smoothing: pick(SensorSmoothing.values, j['smoothing'], d.smoothing),
@@ -308,6 +338,10 @@ class AppSettings {
       manualLocationName:
           hasCoords && locName is String && locName.trim().isNotEmpty ? locName.trim() : null,
       serverUrl: _storedServerUrl(j['serverUrl']),
+      photoUploadServer:
+          uploadServer is String && validateServerUrl(uploadServer) == null ? uploadServer : null,
+      feedbackAfter: feedbackAfter is String ? DateTime.tryParse(feedbackAfter)?.toUtc() : null,
+      feedbackDismissed: flag('feedbackDismissed', false),
     );
   }
 
@@ -407,13 +441,24 @@ class SettingsNotifier extends Notifier<AppSettings> {
     unawaited(ref.read(settingsStoreProvider).save(jsonEncode(state.toJson())));
   }
 
-  /// Back to defaults; the server address is kept (it has its own control).
-  void reset() => update((s) => AppSettings(serverUrl: s.serverUrl));
+  /// Keep the selected server, consent and reminder choices across a reset.
+  void reset() => update((s) => s.resetPreferences());
+
+  void setPhotoUploadConsent(String? server) => update((s) => s.copyWith(
+        photoUploadServer: server,
+        clearPhotoUploadConsent: server == null,
+      ));
 
   /// Saves the server address; the default (or empty) clears it.
   void setServerUrl(String? url) => update((s) {
         final isDefault = url == null || url.trim().isEmpty || sameServerUrl(url, defaultServerUrl);
-        return isDefault ? s.copyWith(clearServerUrl: true) : s.copyWith(serverUrl: url.trim());
+        final nextUrl = isDefault ? null : url.trim();
+        return s.copyWith(
+          serverUrl: nextUrl,
+          clearServerUrl: isDefault,
+          clearPhotoUploadConsent:
+              (nextUrl ?? defaultServerUrl) != (s.serverUrl ?? defaultServerUrl),
+        );
       });
 }
 

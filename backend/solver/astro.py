@@ -62,7 +62,11 @@ def quaternion_to_matrix(x: float, y: float, z: float, w: float) -> np.ndarray:
 
 def matrix_from_list(values) -> np.ndarray:
     m = np.array(values, dtype=float).reshape(3, 3)  # row-major, like Android getRotationMatrix
-    if not np.all(np.isfinite(m)) or abs(np.linalg.det(m) - 1) > 0.1:
+    # A shear can have determinant one. Match the Rust sensor fallback's
+    # orthonormality tolerance before using any axis as a pointing vector.
+    if (not np.all(np.isfinite(m)) or np.any(np.abs(m) > 1.1)
+            or not np.allclose(m @ m.T, np.eye(3), atol=0.1, rtol=0)
+            or abs(np.linalg.det(m) - 1) > 0.1):
         raise SensorError("Rotation matrix is not a valid rotation.")
     return m
 

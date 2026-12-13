@@ -25,9 +25,11 @@ class SkyImage:
 
 
 def cache_key(provider_key, ra, dec, fov, rotation, width, height) -> str:
-    """Rounded so near-identical requests share an entry (~0.001° ≈ 3.6")."""
-    raw = (f"{provider_key}|{ra % 360:.3f}|{dec:.3f}|{fov:.3f}|{rotation % 360:.1f}"
-           f"|{int(width)}x{int(height)}")
+    """Share nearby wide fields, but keep rounding below a pixel even on close-ups."""
+    # At the minimum FOV the old 0.001-degree rounding spans the entire image.
+    precision = 3 if fov >= 0.002 * max(width, height) else 9
+    raw = (f"{provider_key}|{ra % 360:.{precision}f}|{dec:.{precision}f}|{fov:.{precision}f}"
+           f"|{rotation % 360:.3f}|{int(width)}x{int(height)}")
     return "skyimg:" + hashlib.sha1(raw.encode()).hexdigest()
 
 
