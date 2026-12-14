@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 import re
 import struct
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -15,9 +17,45 @@ ROOT = Path(__file__).resolve().parents[3]
 SKY = ROOT / "app/assets/sky"
 IAU = ROOT / "backend/data/catalogs"
 QUERIES = {
-    "nasa": "select hip_name,hostname,pl_name,ra,dec,sy_vmag,sy_dist,sy_snum,cb_flag,pl_controv_flag,hd_name,pl_orbper,pl_orbsmax,pl_rade,pl_orbeccen,st_teff,st_lum,st_mass,tic_id,gaia_dr3_id,pl_radelim,pl_orbperlim,pl_orbsmaxlim,pl_orbeccenlim from pscomppars",
-    "toi": "select toi,tid,ra,dec,pl_orbper,pl_rade,st_teff,tfopwg_disp from toi where tfopwg_disp='PC' and pl_orbper>0",
+    "nasa": "select hip_name,hostname,pl_name,ra,dec,sy_vmag,sy_dist,sy_snum,cb_flag,"
+            "pl_controv_flag,hd_name,pl_orbper,pl_orbsmax,pl_rade,pl_orbeccen,st_teff,"
+            "st_lum,st_mass,tic_id,gaia_dr3_id,pl_radelim,pl_orbperlim,pl_orbsmaxlim,"
+            "pl_orbeccenlim,st_rad,st_radlim,st_masslim,st_lumlim,discoverymethod,"
+            "pl_rade_reflink from pscomppars",
+    "toi": "select toi,tid,ra,dec,pl_orbper,pl_rade,st_teff,tfopwg_disp,st_rad,st_radlim,"
+           "pl_radelim,pl_orbperlim from toi where tfopwg_disp='PC' and pl_orbper>0",
 }
+
+
+def planet_types(directory):
+    """NASA Science supplies broad classes separately from archive parameters."""
+    if directory:
+        return json.loads((directory / "types.json").read_bytes())
+    types = {}
+    page, pages = 1, 1
+    while page <= pages:
+        url = ("https://science.nasa.gov/wp-json/wp/v2/exoplanet?per_page=100"
+               f"&_fields=acf.exo_id,acf.planet_type&orderby=id&order=asc&page={page}")
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as response:
+                    pages = int(response.headers["X-WP-TotalPages"])
+                    rows = json.load(response)
+                break
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 3:
+                    raise
+                time.sleep(2 ** attempt)
+        for row in rows:
+            name = row["acf"]["exo_id"].replace("_", " ")
+            types[name] = row["acf"]["planet_type"]
+        page += 1
+    return types
+
+
+def value(row, field):
+    # Upper and lower bounds are not point estimates.
+    return None if row[field + "lim"] else row[field]
 
 # Reviewed visual matches with missing HIP identifiers. Never associate a
 # companion with a bright primary solely because the two are close on the sky.
@@ -62,7 +100,7 @@ def names():
     return by_id, by_designation
 
 
-def build(nasa, toi):
+def build(nasa, toi, types):
     bright = {h: (ra * 360 / 65535, dec * 90 / 32767, mag / 1000)
               for h, ra, dec, mag in struct.iter_unpack("<IHhh2x", (SKY / "stars.bin").read_bytes()[8:])}
     by_id, by_designation = names()
@@ -95,14 +133,18 @@ def build(nasa, toi):
         tics.update(r["tic_id"] for r in planets if r["tic_id"])
         data = []
         for p in planets:
-            def value(field):
-                return None if p[field+"lim"] else p[field]
-            data.append([p["pl_name"], value("pl_orbper"), value("pl_orbsmax"),
-                         value("pl_rade"), value("pl_orbeccen"), p["cb_flag"],
-                         "disputed" if p["pl_controv_flag"] else "catalogue"])
+            # Exact planet name matches only. Never transfer a sibling's type.
+            kind = types.get(p["pl_name"])
+            radius_model = "CALCULATED_VALUE" in (p["pl_rade_reflink"] or "")
+            # Archive pl_orbsmax can hold sky-projected separations.
+            projected = p["discoverymethod"] in ("Imaging", "Microlensing")
+            data.append([p["pl_name"], value(p, "pl_orbper"), value(p, "pl_orbsmax"),
+                         value(p, "pl_rade"), value(p, "pl_orbeccen"), p["cb_flag"],
+                         "disputed" if p["pl_controv_flag"] else "catalogue",
+                         kind if kind != "Unknown" else None, radius_model, projected])
         systems[ident] = [host, ra, dec, star["sy_vmag"], star["sy_dist"], star["st_teff"],
-                          star["st_lum"], star["st_mass"], star["sy_snum"],
-                          sorted(set(filter(None, aliases)) - {host}), data]
+                          value(star, "st_lum"), value(star, "st_mass"), star["sy_snum"],
+                          sorted(set(filter(None, aliases)) - {host}), data, value(star, "st_rad")]
 
     # Two reviewed additions. Keep these separate from NASA confirmations.
     # https://exoplanet.eu/catalog/hip_560_b--10784/
@@ -123,23 +165,25 @@ def build(nasa, toi):
         if host in groups:
             continue
         entry = systems.setdefault(tic, [host, r["ra"], r["dec"], None, None, r["st_teff"],
-                                         None, None, 1, [tic], []])
-        entry[-1].append(["TOI-"+r["toi"], r["pl_orbper"], None, r["pl_rade"], None, 0, "candidate"])
+                                         None, None, 1, [tic], [], value(r, "st_rad")])
+        entry[10].append(["TOI-"+r["toi"], value(r, "pl_orbper"), None,
+                          value(r, "pl_rade"), None, 0, "candidate"])
     for ident, star in systems.items():
-        if not (0 <= star[1] <= 360 and -90 <= star[2] <= 90 and star[-1]):
+        if not (0 <= star[1] <= 360 and -90 <= star[2] <= 90 and star[10]):
             raise ValueError(ident)
     return systems
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--from-dir", type=Path, help="Reuse nasa.json and toi.json TAP responses")
+    parser.add_argument("--from-dir", type=Path, help="Reuse nasa.json, toi.json and types.json")
     parser.add_argument("--date", default=datetime.date.today().isoformat())
     args = parser.parse_args()
-    data = build(*(get_rows(k, args.from_dir) for k in QUERIES))
-    if len(data) < 4000:
+    data = build(*(get_rows(k, args.from_dir) for k in QUERIES), planet_types(args.from_dir))
+    classified = sum(1 for h in data.values() for p in h[10] if len(p) > 7 and p[7])
+    if len(data) < 4000 or classified < 4000:
         raise ValueError("Incomplete catalogue")
     payload = dict(date=args.date, hosts=data)
     (SKY / "systems.json").write_text(json.dumps(payload, allow_nan=False, separators=(",", ":")),
                                       encoding="utf-8")
-    print(len(data), "hosts,", sum(len(h[-1]) for h in data.values()), "records")
+    print(len(data), "hosts,", sum(len(h[10]) for h in data.values()), "records,", classified, "classified")

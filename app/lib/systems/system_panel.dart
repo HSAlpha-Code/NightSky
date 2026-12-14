@@ -274,8 +274,40 @@ class _SystemViewerState extends State<SystemViewer>
             ),
             const SizedBox(height: 12),
             Text(scene.explanation),
-            if (!scene.generated)
+            if (!scene.generated) ...[
+              const SizedBox(height: 12),
               Text('Catalogue snapshot · ${widget.snapshot}'),
+              if (scene.closestOrbits case final comparison?) ...[
+                const SizedBox(height: 12),
+                Text(comparison),
+              ],
+              const SizedBox(height: 12),
+              Text(
+                v.scientific
+                    ? 'Scientific scale · Orbits and known radii share one AU scale. Rings locate tiny bodies. Crosses mark unknown radii or a binary centre of mass. Reset for a face-on view.'
+                    : 'Illustrative view · Planets are enlarged together and stars are sized separately. Known orbital distances remain proportional.',
+              ),
+              if (scene.scientificAvailable)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    setState(() => v.setScientific(!v.scientific));
+                  },
+                  child: Text(
+                    v.scientific
+                        ? 'Use illustrative view'
+                        : 'Use scientific scale',
+                  ),
+                )
+              else
+                const Text(
+                  'Scientific scale unavailable without a reliable orbital distance.',
+                ),
+              if (scene.daysPerSecond case final rate?)
+                Text(
+                  'At 1×, one second advances ${rate.toStringAsPrecision(4)} simulated days.',
+                ),
+            ],
             const SizedBox(height: 16),
             const Text(
               'Tap empty space for controls. Hold and drag to rotate. Pinch to zoom. Tap a body for details. Double-tap to follow it, or double-tap empty space to reset. Playback speed is relative to the animation.',
@@ -323,7 +355,17 @@ class _SystemViewerState extends State<SystemViewer>
             children: [
               Flexible(
                 child: Text(
-                  scene.tag == 'Catalogued' ? 'Simulation' : scene.tag,
+                  [
+                    if (scene.tag != 'Catalogued') scene.tag,
+                    if (!scene.hasOrbits)
+                      'Orbit unavailable'
+                    else if (!scene.generated)
+                      v.scientific ? 'Scientific' : 'Illustrative',
+                    if (scene.hasOrbits &&
+                        !scene.generated &&
+                        (scene.hasMissing || scene.hasEstimates))
+                      scene.hasMissing ? 'Partial data' : 'Estimates',
+                  ].join(' · '),
                   style: TextStyle(
                     fontSize: 13,
                     color: color,
@@ -364,7 +406,7 @@ class _SystemViewerState extends State<SystemViewer>
           onDoubleTap: () {},
           onScaleStart: (_) => _scale = v.camera.zoom,
           onScaleUpdate: (d) {
-            v.camera.zoom = (_scale * d.scale).clamp(.42, 9);
+            v.camera.zoom = (_scale * d.scale).clamp(.42, v.maxZoom);
             _rotate(d.focalPointDelta);
           },
           onLongPressStart: (d) => _hold = d.localPosition,
@@ -423,6 +465,8 @@ class _SystemViewerState extends State<SystemViewer>
         icon: const Icon(Icons.tune_rounded),
         onSelected: (key) => setState(() {
           switch (key) {
+            case 'scientific':
+              v.setScientific(!v.scientific);
             case 'bodies':
               _chooseBody();
             case 'labels':
@@ -434,6 +478,19 @@ class _SystemViewerState extends State<SystemViewer>
           }
         }),
         itemBuilder: (_) => [
+          if (!scene.generated) ...[
+            CheckedPopupMenuItem(
+              value: 'scientific',
+              checked: v.scientific,
+              enabled: scene.scientificAvailable,
+              child: Text(
+                scene.scientificAvailable
+                    ? 'Scientific scale'
+                    : 'Scale unavailable',
+              ),
+            ),
+            const PopupMenuDivider(),
+          ],
           for (final mode in Trails.values)
             CheckedPopupMenuItem(
               value: mode.name,
@@ -470,13 +527,44 @@ class _SystemViewerState extends State<SystemViewer>
     final p = b.planet;
     final facts = [
       if (scene.generated) 'Hypothetical' else if (p != null) p.evidence.label,
-      if (p?.days != null) '${p!.days!.toStringAsPrecision(4)} days',
-      if (!scene.generated && p?.au != null)
-        '${p!.au!.toStringAsPrecision(3)} AU',
-      if (!scene.generated && p?.earthRadii != null)
-        '${p!.earthRadii!.toStringAsPrecision(3)} Earth radii',
+      if (!scene.generated && p != null) ...[
+        if (p.classification case final kind?) kind else 'Type unknown',
+        if (b.days case final days?)
+          p.days == null
+              ? 'Est. ${days.toStringAsPrecision(4)} days'
+              : '$days days'
+        else
+          'Period unknown',
+        if (b.au case final axis?)
+          b.projected
+              ? 'Separation ≈ $axis AU (possibly projected)'
+              : p.au == null
+              ? 'Est. ${axis.toStringAsPrecision(4)} AU'
+              : 'Semi-major axis $axis AU'
+        else
+          'Semi-major axis unknown',
+        if (p.earthRadii case final radius?)
+          '${p.modelRadius ? "Est. " : ""}$radius Earth radii'
+        else
+          'Radius unknown',
+        if (p.eccentricity == null && !b.unplaced)
+          'Circular assumption'
+        else if (p.eccentricity != null)
+          'e = ${p.eccentricity}',
+        if (!scene.visible(b, v.scientific)) 'Orbit unavailable in this view',
+      ],
       if (p?.circumbinary == true) 'Orbits the pair',
-      if (b.kind == BodyKind.star) 'Star',
+      if (b.kind == BodyKind.star)
+        if (v.scientific && scene.anchor == null && b == scene.bodies.first)
+          'Binary centre of mass'
+        else if (!scene.generated &&
+            b == scene.bodies.first &&
+            scene.host!.solarRadii != null)
+          'Star · ${scene.host!.solarRadii} solar radii'
+        else if (!scene.generated)
+          'Star · Radius unknown'
+        else
+          'Star',
       if (b.rings) 'Rings',
       if (b.kind == BodyKind.moon) 'Moon',
     ];
@@ -484,11 +572,13 @@ class _SystemViewerState extends State<SystemViewer>
       dense: true,
       title: Text(b.name),
       subtitle: Text(facts.join(' · ')),
-      trailing: IconButton(
-        tooltip: 'Focus body',
-        icon: const Icon(Icons.zoom_in),
-        onPressed: () => setState(() => v.focus(b)),
-      ),
+      trailing: !scene.visible(b, v.scientific)
+          ? null
+          : IconButton(
+              tooltip: 'Focus body',
+              icon: const Icon(Icons.zoom_in),
+              onPressed: () => setState(() => v.focus(b)),
+            ),
     );
   }
 
@@ -505,8 +595,10 @@ class _SystemViewerState extends State<SystemViewer>
               ListTile(
                 title: Text(b.name),
                 subtitle: Text(
-                  b.planet?.evidence.label ??
-                      (scene.generated ? 'Hypothetical' : 'Star'),
+                  !scene.visible(b, v.scientific)
+                      ? 'Details only'
+                      : b.planet?.evidence.label ??
+                            (scene.generated ? 'Hypothetical' : 'Star'),
                 ),
                 onTap: () => Navigator.pop(context, b),
               ),
@@ -610,6 +702,14 @@ class _SystemViewerState extends State<SystemViewer>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (v.selected case final b?) _details(b),
+                                if (v.scientific && scene.daysPerSecond != null)
+                                  Text(
+                                    '${(scene.daysPerSecond! * v.speed).toStringAsPrecision(3)} simulated days / second',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
                                 if (v.zone)
                                   const Text(
                                     'Approx. habitable zone',

@@ -114,7 +114,19 @@ void main() {
       vec2 uv = vec2(atan(q.x,max(.001,normal.z))+time*.022,q.y)*vec2(1.4,2.4)+seed;
       float cloud = fbm(uv*4.);
       vec3 albedo;
-      if (kind>1.5 && kind<2.5) {
+      if (kind>5.5) {
+        // Unclassified. Soft neutral shading without invented surface features.
+        albedo = tint*(.86+.12*cloud);
+      } else if (kind>4.5) {
+        // Super-Earth is a size class. Keep the texture ambiguous.
+        albedo = mix(tint*.65,tint*1.08,fbm(uv*2.+cloud));
+      } else if (kind>3.5) {
+        float y = q.y+.016*(cloud-.5);
+        float haze = fbm(vec2(uv.x*.45,y*8.+cloud*.22));
+        float cirrus = smoothstep(.64,.9,fbm(vec2(uv.x,y*38.+cloud)));
+        albedo = mix(tint*vec3(.38,.60,.82),tint*1.13,haze);
+        albedo = mix(albedo,vec3(.87,.94,1.),cirrus*.52);
+      } else if (kind>1.5 && kind<2.5) {
         float y = q.y+.041*(cloud-.5);
         float bands = fbm(vec2(uv.x*.6,y*23.));
         float wisps = fbm(vec2(uv.x*2.,y*98.+cloud));
@@ -129,7 +141,7 @@ void main() {
       }
       color = albedo*pow(diffuse,.59)*1.22;
       float rim = pow(1.-normal.z,3.)*smoothstep(0.,.32,diffuse);
-      if (kind<2.5) color += mix(tint,vec3(1.),.52)*rim*.72;
+      if (kind<2.5 || (kind>3.5 && kind<4.5)) color += mix(tint,vec3(1.),.52)*rim*.72;
     }
     // The unlit hemisphere is opaque black, including against the stellar halo.
     result = vec4(min(color,vec3(1.)),1.)*(1.-smoothstep(1.-aa,1.+aa,r));

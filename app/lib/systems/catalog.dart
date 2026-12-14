@@ -19,6 +19,10 @@ enum Evidence {
 }
 
 double? _number(dynamic value) => (value as num?)?.toDouble();
+double? _positive(dynamic value) {
+  final n = _number(value);
+  return n != null && n.isFinite && n > 0 ? n : null;
+}
 
 class Planet {
   const Planet(
@@ -28,23 +32,34 @@ class Planet {
     this.earthRadii,
     this.eccentricity,
     this.circumbinary,
-    this.evidence,
-  );
+    this.evidence, {
+    this.classification,
+    this.modelRadius = false,
+    this.possiblyProjected = false,
+  });
 
   factory Planet.fromRow(List row) => Planet(
     row[0],
-    _number(row[1]),
-    _number(row[2]),
-    _number(row[3]),
-    _number(row[4]),
+    _positive(row[1]),
+    _positive(row[2]),
+    _positive(row[3]),
+    switch (_number(row[4])) {
+      final double e when e >= 0 && e < 1 => e,
+      _ => null,
+    },
     row[5] == 1,
     Evidence.values.byName(row[6]),
+    classification: row.length > 7 ? row[7] : null,
+    modelRadius: row.length > 8 && row[8] == true,
+    possiblyProjected: row.length > 9 && row[9] == true,
   );
 
   final String name;
   final double? days, au, earthRadii, eccentricity;
   final bool circumbinary;
   final Evidence evidence;
+  final String? classification;
+  final bool modelRadius, possiblyProjected;
 }
 
 final _separators = RegExp(r'[\s-]');
@@ -60,14 +75,20 @@ class Host {
       parsecs = _number(row[4]),
       kelvin = _number(row[5]),
       logLuminosity = _number(row[6]),
-      solarMass = _number(row[7]),
+      solarMass = _positive(row[7]),
+      solarRadii = row.length > 11 ? _positive(row[11]) : null,
       stars = row[8],
       aliases = List<String>.from(row[9]),
       planets = [for (final p in row[10]) Planet.fromRow(p)];
 
   final String id, name;
   final double ra, dec;
-  final double? magnitude, parsecs, kelvin, logLuminosity, solarMass;
+  final double? magnitude,
+      parsecs,
+      kelvin,
+      logLuminosity,
+      solarMass,
+      solarRadii;
   final int stars;
   final List<String> aliases;
   final List<Planet> planets;

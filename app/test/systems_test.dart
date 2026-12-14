@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,140 @@ void main() {
     archive = await container.read(systemsProvider.future);
   });
   Host host(String id) => archive.hosts[id]!;
+  SystemScene kepler36() {
+    final h = host('EXO-Kepler-36');
+    return SystemScene.create(h.id, h.name, host: h);
+  }
+
+  test('Kepler-36 preserves axes, periods and sizes in both views', () {
+    final scene = kepler36();
+    final view = OrbitView(scene);
+    final [star, b, c] = scene.bodies;
+    expect(Surface.forPlanet(b.planet!), Surface.rocky);
+    expect(Surface.forPlanet(c.planet!), Surface.neptune);
+    expect(c.orbit / b.orbit, closeTo(.12692 / .11419, 1e-10));
+    expect(c.period! / b.period!, closeTo(16.21865 / 13.86825, 1e-10));
+    expect(b.period! * scene.daysPerSecond!, closeTo(13.86825, 1e-10));
+    expect((c.position(c.period!) - c.position(0)).length, lessThan(1e-10));
+    expect((b.position(b.period! / 2) + b.position(0)).length, lessThan(1e-10));
+    const size = Size(360, 340);
+    for (final scientific in [false, true]) {
+      view.setScientific(scientific);
+      final p = view.projection(size);
+      expect(
+        view.radius(c, p) / view.radius(b, p),
+        closeTo(3.679 / 1.498, 1e-10),
+      );
+      if (scientific) {
+        final inner = (p.point(view.position(b)) - p.center).distance;
+        final outer = (p.point(view.position(c)) - p.center).distance;
+        expect((outer - inner) / inner, closeTo(.11148, .0001));
+        expect(
+          view.radius(b, p) / inner,
+          closeTo(1.498 * earthRadiusAu / .11419, 1e-10),
+        );
+        expect(
+          view.radius(star, p) / inner,
+          closeTo(1.634 * solarRadiusAu / .11419, 1e-10),
+        );
+        expect(view.hit(p.point(view.position(b)), size), b);
+        view.focus(b);
+        expect(view.radius(b, view.projection(size)), greaterThan(30));
+      }
+    }
+  });
+
+  test('uncertainties remain distinct from measurements', () {
+    final h = Host('example', [
+      'Example',
+      0,
+      0,
+      null,
+      null,
+      null,
+      null,
+      1,
+      1,
+      [],
+      [
+        ['b', 365.25, null, null, .95, 0, 'catalogue'],
+        ['c', null, 4, 2, null, 0, 'catalogue', null, true, false],
+        ['d', null, null, null, null, 0, 'catalogue'],
+        ['e', null, 10, 1, null, 0, 'catalogue', null, false, true],
+      ],
+    ]);
+    final scene = SystemScene.create(h.id, h.name, host: h);
+    final [_, d, b, c, e] = scene.bodies;
+    expect(b.au, closeTo(1, 1e-10));
+    expect(b.planet!.au, isNull);
+    expect(b.physicalSize, isNull);
+    expect(Surface.forPlanet(b.planet!), Surface.unknown);
+    expect(c.days, closeTo(8 * 365.25, 1e-10));
+    expect(c.planet!.days, isNull);
+    expect(c.planet!.modelRadius, isTrue);
+    expect(b.estimated && c.estimated, isTrue);
+    expect(scene.visible(d, false), isFalse);
+    expect(scene.visible(e, true), isFalse);
+    expect(e.period, isNull);
+    expect(b.ecc, .95);
+    final time = (2 * math.pi - b.phase + .001) * b.period! / (2 * math.pi);
+    final anomaly = b.anomalyAt(time);
+    expect(anomaly - .95 * math.sin(anomaly), closeTo(.001, 1e-10));
+    final candidate = archive.other.firstWhere(
+      (h) => h.evidence == Evidence.candidate,
+    );
+    final relative = SystemScene.create(
+      candidate.id,
+      candidate.name,
+      host: candidate,
+    );
+    expect(relative.scientificAvailable, isFalse);
+    expect(relative.unitsPerAu, isNull);
+    expect(relative.bodies.last.au, isNull);
+    expect(relative.bodies.last.period, isPositive);
+  });
+
+  testWidgets(
+    'scientific scale resets face-on and keeps playback and provenance',
+    (tester) async {
+      final view = OrbitView(kepler36())
+        ..paused = true
+        ..controls = true
+        ..seconds = 42
+        ..speed = 5;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 350,
+              child: SystemViewer(view: view, snapshot: archive.date),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('View options'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Scientific scale'),
+      );
+      await tester.pumpAndSettle();
+      expect(view.scientific, isTrue);
+      expect(view.camera.elevation, math.pi / 2);
+      expect(view.seconds, 42);
+      expect(view.speed, 5);
+      await tester.tap(find.byIcon(Icons.info_outline));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('NASA Exoplanet Archive'), findsOneWidget);
+      expect(find.textContaining('NASA Science'), findsOneWidget);
+      expect(find.textContaining('11.15%'), findsOneWidget);
+      await tester.ensureVisible(find.text('Use illustrative view'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use illustrative view'));
+      await tester.pumpAndSettle();
+      expect(view.scientific, isFalse);
+      expect(view.seconds, 42);
+    },
+  );
   test(
     'orbital shader preserves black shadows and subtle dotted paths',
     () async {
@@ -101,6 +236,24 @@ void main() {
         final s = SystemScene.create(h.id, h.name, host: h);
         expect(s.generated, isFalse);
         expect(s.bodies.length, h.planets.length + h.stars);
+        for (final b in s.bodies.skip(h.stars)) {
+          final planet = b.planet!;
+          if (planet.au case final au?) {
+            expect(b.orbit / s.unitsPerAu!, closeTo(au, 1e-9), reason: b.name);
+          }
+          if (planet.days case final days?) {
+            expect(
+              b.period! * s.daysPerSecond! / days,
+              closeTo(1, 1e-10),
+              reason: b.name,
+            );
+          }
+          if (s.visible(b, true)) {
+            expect(b.au, isPositive);
+            expect(b.projected, isFalse);
+            expect(b.position(16, scientific: true).length.isFinite, isTrue);
+          }
+        }
         expect(
           s.bodies.every((b) => b.position(16).length.isFinite && !b.rings),
           isTrue,

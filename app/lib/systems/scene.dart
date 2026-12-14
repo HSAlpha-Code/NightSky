@@ -8,7 +8,44 @@ enum BodyKind { star, planet, moon }
 
 enum Trails { dotted, fading, full, off }
 
-/// Focus-relative ellipse. Coordinates and angular speeds are for display only.
+// IAU nominal equatorial Earth and solar radii, converted from km.
+const earthRadiusAu = 6378.1 / 149597870.7;
+const solarRadiusAu = 695700 / 149597870.7;
+
+// NASA Science classes guide the artist's palette. A size class alone does
+// not establish composition. Unclassified planets get a neutral surface.
+enum Surface {
+  rocky(1, 0xffce9c7b),
+  giant(2, 0xffd7b898),
+  neptune(4, 0xff79acdb),
+  superEarth(5, 0xffccbca8),
+  unknown(6, 0xffacb6bf);
+
+  const Surface(this.shader, this.tint);
+  final double shader;
+  final int tint;
+
+  static Surface forPlanet(Planet p) {
+    if (p.evidence == Evidence.generated) {
+      return p.earthRadii! > 4 ? giant : rocky;
+    }
+    // NASA composition studies take precedence over broad size categories.
+    // See the reviewed sources in assets/legal/credits.txt.
+    if (p.name == 'Kepler-36 b' || _trapRocky.hasMatch(p.name)) return rocky;
+    return switch (p.classification) {
+      'Terrestrial' => rocky,
+      'Gas Giant' => giant,
+      'Neptune-like' => neptune,
+      'Super Earth' => superEarth,
+      _ => unknown,
+    };
+  }
+
+  static final _trapRocky = RegExp(r'^TRAPPIST-1 [b-h]$');
+}
+
+/// Focus-relative ellipse in scene units. Period is in playback seconds at
+/// 1×. Without a defensible period a marker stays still.
 class Body {
   Body(
     this.name,
@@ -17,7 +54,10 @@ class Body {
     this.size, {
     this.parent,
     this.orbit = 0,
-    this.period = 1,
+    this.period,
+    this.days,
+    this.au,
+    this.physicalSize,
     this.phase = 0,
     this.ecc = 0,
     this.tilt = 0,
@@ -27,20 +67,37 @@ class Body {
   final String name;
   final BodyKind kind;
   final Color color;
-  final double size, orbit, period, phase, ecc, tilt;
+  final double size, orbit, phase, ecc, tilt;
+  final double? period, days, au, physicalSize;
   final Body? parent;
   final bool rings;
   final Planet? planet;
+  bool get projected => planet?.possiblyProjected == true && au != null;
+  bool get unplaced => planet != null && orbit == 0;
+  bool get estimated =>
+      planet != null &&
+      ((planet!.days == null && days != null) ||
+          (planet!.au == null && au != null));
 
-  Vec3 relative(double seconds) {
-    if (orbit == 0) return Vec3.zero;
-    final mean = phase + seconds * 2 * math.pi / period;
-    var anomaly = mean;
-    for (var i = 0; i < 4 && ecc > 0; i++) {
-      anomaly -=
+  double anomalyAt(double seconds) {
+    const tau = 2 * math.pi;
+    final mean =
+        (phase + (period == null ? 0 : seconds % period! / period! * tau)) %
+        tau;
+    if (ecc == 0) return mean;
+    // Starting near pi avoids Newton overshoot at high eccentricity.
+    var anomaly = ecc < .8 ? mean : math.pi;
+    for (var i = 0; i < 16; i++) {
+      final step =
           (anomaly - ecc * math.sin(anomaly) - mean) /
           (1 - ecc * math.cos(anomaly));
+      anomaly -= step;
+      if (step.abs() < 1e-12) break;
     }
+    return anomaly;
+  }
+
+  Vec3 atAnomaly(double anomaly) {
     final y = orbit * math.sqrt(1 - ecc * ecc) * math.sin(anomaly);
     return Vec3(
       orbit * (math.cos(anomaly) - ecc),
@@ -49,35 +106,33 @@ class Body {
     );
   }
 
-  Vec3 position(double seconds) =>
-      (parent?.position(seconds) ?? Vec3.zero) + relative(seconds);
+  Vec3 relative(double seconds) =>
+      orbit == 0 ? Vec3.zero : atAnomaly(anomalyAt(seconds));
+
+  Vec3 position(double seconds, {bool scientific = false}) {
+    if (scientific && kind == BodyKind.star) return Vec3.zero;
+    return (parent?.position(seconds, scientific: scientific) ?? Vec3.zero) +
+        relative(seconds);
+  }
 }
 
 int _seed(String id) =>
     id.codeUnits.fold(17, (n, c) => (n * 31 + c) & 0x7fffffff);
 
-/// Map AU to compressed orbit radii, interpolating the zone and debris belt on
-/// the same axis as the planets. Keep close neighbours individually selectable.
-class OrbitScale {
-  OrbitScale(this.axes, this.outer, this.inner);
-  final List<double> axes;
-  final double outer, inner;
-  double at(int i) => axes.length == 1
-      ? outer * .72
-      : inner + (outer - inner) * i / (axes.length - 1);
-  double radius(double au) {
-    for (var i = 1; i < axes.length; i++) {
-      if (au <= axes[i] && au >= axes[i - 1] && axes[i] > axes[i - 1]) {
-        return lerpDouble(
-          at(i - 1),
-          at(i),
-          math.log(au / axes[i - 1]) / math.log(axes[i] / axes[i - 1]),
-        )!;
-      }
+/// Kepler's third law, neglecting planet mass. Never substitute a solar
+/// mass for an unknown host or use one component's mass for a binary.
+({double? au, double? days}) _elements(Planet p, Host host) {
+  final mass = p.circumbinary ? null : host.solarMass;
+  var au = p.au;
+  var days = p.days;
+  if (mass != null) {
+    if (au == null && days != null) {
+      au = math.pow(mass * math.pow(days / 365.25, 2), 1 / 3).toDouble();
+    } else if (days == null && au != null && !p.possiblyProjected) {
+      days = 365.25 * math.sqrt(au * au * au / mass);
     }
-    if (au < axes.first) return at(0) * math.pow(au / axes.first, .38);
-    return at(axes.length - 1) + .18 * math.log(au / axes.last);
   }
+  return (au: au, days: days);
 }
 
 class SystemScene {
@@ -88,6 +143,8 @@ class SystemScene {
     this.zone,
     this.disc,
     this.anchor,
+    this.unitsPerAu,
+    this.daysPerSecond,
   );
   final String title;
   final Host? host;
@@ -95,18 +152,96 @@ class SystemScene {
   final (double, double)? zone;
   final double? disc;
   final Body? anchor;
+  final double? unitsPerAu, daysPerSecond;
+  late final innermost = bodies
+      .where((b) => b.planet != null && !b.unplaced)
+      .map((b) => b.orbit * (1 - b.ecc))
+      .fold(1.0, math.min);
+  late final enlargement = bodies
+      .where((b) => b.planet != null && !b.unplaced)
+      .map((b) => .30 * b.orbit * (1 - b.ecc) / b.size)
+      .fold(1.0, math.min)
+      .clamp(.18, 1.0);
   bool get generated => host == null;
   Evidence get evidence => host?.evidence ?? Evidence.generated;
   bool get mixed => host?.mixed ?? false;
   String get tag => host?.tag ?? evidence.label;
-  String get explanation => generated
-      ? 'Only the target star is real. NightSky generated these worlds, moons and orbits for exploration.'
-      : 'Data from ${host!.source}. ${switch (evidence) {
-          Evidence.candidate => "These transit signals may be planets. They are unconfirmed.",
-          Evidence.reported => "Reported companion, shown separately from NASA confirmations.",
-          Evidence.disputed => "These detections are disputed.",
-          _ => mixed ? "Some detections are disputed. Select a world to check its status." : "",
-        }} Orbit speeds, positions, sizes, colours and stellar layouts are illustrative. Missing parameters are approximated.';
+  late final scientificAvailable = bodies.any(
+    (b) => b.au != null && !b.projected,
+  );
+  late final hasOrbits = bodies.any((b) => b.planet != null && b.orbit > 0);
+
+  /// Compare adjacent catalogue axes about the same focus. This ratio
+  /// doesn't describe how far apart the moving planets are at any instant.
+  String? get closestOrbits {
+    Body? inner, outer, previous;
+    var gap = double.infinity;
+    for (final body in bodies) {
+      if (body.planet?.au == null || body.projected) continue;
+      if (previous != null && previous.parent == body.parent) {
+        final fraction = body.au! / previous.au! - 1;
+        if (fraction < gap) {
+          gap = fraction;
+          inner = previous;
+          outer = body;
+        }
+      }
+      previous = body;
+    }
+    if (inner == null || outer == null) return null;
+    return '${inner.name} and ${outer.name} have semi-major axes of ${inner.au} and ${outer.au} AU, '
+        'a ${(100 * gap).toStringAsFixed(2)}% difference relative to the inner orbit. '
+        'The distance between the planets changes as they orbit.';
+  }
+
+  late final hasEstimates = bodies.any(
+    (b) => b.estimated || b.planet?.modelRadius == true,
+  );
+  late final hasMissing = bodies.any(
+    (b) =>
+        b.unplaced ||
+        b.projected ||
+        (b.planet != null &&
+            (b.days == null || b.au == null || b.planet!.earthRadii == null)),
+  );
+  bool visible(Body b, bool scientific) {
+    if (b.unplaced) return false;
+    if (!scientific) return true;
+    if (b.kind == BodyKind.star) return b == bodies.first;
+    return b.au != null && !b.projected;
+  }
+
+  String get explanation {
+    if (generated) {
+      return 'Only the target star is real. NightSky generated these worlds, moons and orbits for exploration.';
+    }
+    return [
+      'Data from ${host!.source}.',
+      if (evidence == Evidence.candidate)
+        'These transit signals are unconfirmed.'
+      else if (evidence == Evidence.reported)
+        'Reported independently of NASA confirmations.'
+      else if (evidence == Evidence.disputed)
+        'These detections are disputed.'
+      else if (mixed)
+        'Some detections are disputed. Select a world to check its status.',
+      if (host!.planets.any((p) => p.classification != null))
+        'Planet types from the NASA Science Exoplanet Catalog.',
+      'Colours, textures and rotation are artistic. The orbits share a plane and start at illustrative phases. Missing eccentricities are drawn circular. Positions are not predictions.',
+      if (host!.stars > 1)
+        'Companion orbits are schematic. Scientific mode centres on the host or the pair’s centre of mass and omits companion motion.',
+      if (unitsPerAu == null && daysPerSecond != null)
+        'Only relative spacing is available, inferred from periods assuming a common host.',
+      if (bodies.any((b) => b.estimated))
+        'Estimated orbits use Kepler’s third law with the host mass and neglect planet mass.',
+      if (bodies.any((b) => b.planet?.modelRadius == true))
+        'Some radii are NASA archive estimates from mass.',
+      if (bodies.any((b) => b.projected))
+        'Imaging or microlensing separations may be projected. Scientific mode omits those planets.',
+      if (hasMissing)
+        'Unknown sizes use illustrative symbols. Missing periods without an estimate stay still. Worlds without orbital spacing remain in Choose a body.',
+    ].join(' ');
+  }
 
   factory SystemScene.create(
     String id,
@@ -116,7 +251,6 @@ class SystemScene {
   }) {
     final rng = math.Random(_seed(id));
     final color = host?.color ?? starColor ?? const Color(0xffffd18c);
-    // A repeatable fictional family. A cooler star gets a more compact layout.
     final warmth = (color.r - color.b).clamp(-.4, .6);
     final scale = 1 - warmth;
     final planets =
@@ -133,26 +267,47 @@ class SystemScene {
               Evidence.generated,
             ),
         ];
+    final elements = {
+      if (host != null)
+        for (final p in planets) p: _elements(p, host),
+    };
+    final hasAu = elements.values.any((e) => e.au != null);
+    // With periods alone, a common unknown mass cancels in axis ratios.
     double axis(Planet p) {
-      if ((p.au ?? 0) > 0) return p.au!;
-      final mass = host?.solarMass ?? 1;
-      return math
-          .pow(
-            math.pow((p.days ?? 365) / 365.25, 2) * (mass > 0 ? mass : 1),
-            1 / 3,
-          )
-          .toDouble();
+      if (host == null) return p.au!;
+      final e = elements[p]!;
+      if (e.au != null) return e.au!;
+      if (!hasAu && e.days != null) return math.pow(e.days!, 2 / 3).toDouble();
+      return 0;
     }
 
     final sorted = [...planets]..sort((a, b) => axis(a).compareTo(axis(b)));
     final bodies = <Body>[];
     final count = host?.stars ?? 1;
     final pair = sorted.any((p) => p.circumbinary);
+    final extent = sorted
+        .map((p) => axis(p) * (1 + (p.eccentricity ?? 0)))
+        .reduce(math.max);
+    final outer = count == 1
+        ? .84
+        : pair
+        ? .76
+        : .61;
+    final factor = extent > 0 ? outer / extent : 0.0;
+    final units = hasAu ? factor : null;
+    final periods = elements.values.map((e) => e.days).whereType<double>();
+    // A single accelerated clock for all planets, preserving period ratios.
+    final rate = periods.isEmpty ? null : periods.reduce(math.min) / 90;
+    final largest = sorted.map((p) => p.earthRadii ?? 0.0).reduce(math.max);
+    final starRadius = host?.solarRadii;
     final primary = Body(
       title,
       BodyKind.star,
       color,
       count == 1 ? .127 : .083,
+      physicalSize: units == null || starRadius == null || pair
+          ? null
+          : starRadius * solarRadiusAu * units,
       orbit: count == 1
           ? 0
           : pair
@@ -190,22 +345,22 @@ class SystemScene {
       }
     }
     final anchor = pair ? null : primary;
-    final radii = OrbitScale(
-      sorted.map(axis).toList(),
-      count == 1
-          ? 0.81
-          : pair
-          ? 0.74
-          : .57,
-      pair ? 0.34 : .275,
-    );
     final luminosity = host == null
         ? 2 * math.log(scale) / math.ln10
         : host.logLuminosity;
     final unit = math.pow(10, (luminosity ?? 0) / 2).toDouble();
-    final zone = luminosity == null || count != 1
+    // Only fictional systems use a decorative, evenly spread layout.
+    double generatedRadius(double au) =>
+        .275 +
+        .535 *
+            math.log(au / sorted.first.au!) /
+            math.log(sorted.last.au! / sorted.first.au!);
+    final zone =
+        luminosity == null || count != 1 || (host != null && units == null)
         ? null
-        : (radii.radius(.95 * unit), radii.radius(1.67 * unit));
+        : host == null
+        ? (generatedRadius(.95 * unit), generatedRadius(1.67 * unit))
+        : (.95 * unit * factor, 1.67 * unit * factor);
     const swatches = [
       0xff9ebacb,
       0xffc4916f,
@@ -214,24 +369,47 @@ class SystemScene {
       0xffbda090,
       0xffacb9b2,
     ];
+    final closePair =
+        host != null &&
+        sorted.length == 2 &&
+        axis(sorted.first) > .8 * axis(sorted.last);
     for (var i = 0; i < sorted.length; i++) {
       final p = sorted[i];
-      final giant = (p.earthRadii ?? 0) > 5;
-      final r = radii.at(i);
-      final days = p.days ?? 365 * math.pow(axis(p), 1.5);
-      final period = 72 + 33 * math.log(1 + days / 5);
+      final radius = p.earthRadii;
+      final giant = (radius ?? 0) > 5;
+      final days = elements[p]?.days;
       final body = Body(
         p.name,
         BodyKind.planet,
-        Color(swatches[(i + _seed(id)) % swatches.length]),
-        .046 + .008 * math.sqrt((p.earthRadii ?? 2).clamp(.1, 14)),
+        Color(
+          host == null
+              ? swatches[(i + _seed(id)) % swatches.length]
+              : Surface.forPlanet(p).tint,
+        ),
+        host == null
+            ? .046 + .008 * math.sqrt(radius!)
+            : radius == null
+            ? .051
+            : .076 * radius / largest,
+        physicalSize: units == null || radius == null
+            ? null
+            : radius * earthRadiusAu * units,
         planet: p,
         parent: p.circumbinary ? null : primary,
-        orbit: r,
-        period: period,
-        phase: i * 2.4 + .3 + rng.nextDouble() * .34,
-        ecc: (p.eccentricity ?? 0).clamp(0, .32),
-        tilt: (rng.nextDouble() - .5) * .14,
+        orbit: host == null ? generatedRadius(axis(p)) : axis(p) * factor,
+        au: elements[p]?.au,
+        days: days,
+        period: host == null
+            ? 72 + 33 * math.log(1 + 73 * math.pow(axis(p), 1.5))
+            : days == null
+            ? null
+            : days / rate!,
+        // A close pair starts near conjunction so its spacing is easy to see.
+        phase: closePair
+            ? -.65 + i * .42
+            : i * 2.4 + .3 + rng.nextDouble() * .34,
+        ecc: p.eccentricity ?? 0,
+        tilt: host == null ? (rng.nextDouble() - .5) * .14 : 0,
         rings: host == null && i == sorted.length - 2,
       );
       bodies.add(body);
@@ -261,6 +439,8 @@ class SystemScene {
       zone,
       host == null ? 0.94 : null,
       anchor,
+      units,
+      rate,
     );
   }
 }
@@ -268,9 +448,9 @@ class SystemScene {
 class Viewpoint {
   double yaw = 0, elevation = .67, zoom = 1;
   Body? focus;
-  void reset() {
+  void reset({bool scientific = false}) {
     yaw = 0;
-    elevation = .67;
+    elevation = scientific ? math.pi / 2 : .67;
     zoom = 1;
     focus = null;
   }
@@ -282,23 +462,25 @@ class Projection {
     Viewpoint camera,
     Size size,
     double time,
-    bool zone,
-  ) : center = size.center(Offset.zero),
-      origin = camera.focus?.position(time) ?? Vec3.zero,
-      unit =
-          math.min(
-            size.width,
-            size.height / math.max(.7, math.sin(camera.elevation).abs()),
-          ) *
-          .47 *
-          camera.zoom /
-          (zone ? math.max(1, scene.zone?.$2 ?? 1) : 1),
-      x = Vec3(math.cos(camera.yaw), -math.sin(camera.yaw), 0),
-      z = Vec3(
-        math.sin(camera.yaw) * math.cos(camera.elevation),
-        math.cos(camera.yaw) * math.cos(camera.elevation),
-        math.sin(camera.elevation),
-      );
+    bool zone, {
+    bool scientific = false,
+  }) : center = size.center(Offset.zero),
+       origin =
+           camera.focus?.position(time, scientific: scientific) ?? Vec3.zero,
+       unit =
+           math.min(
+             size.width,
+             size.height / math.max(.7, math.sin(camera.elevation).abs()),
+           ) *
+           .47 *
+           camera.zoom /
+           (zone ? math.max(1, scene.zone?.$2 ?? 1) : 1),
+       x = Vec3(math.cos(camera.yaw), -math.sin(camera.yaw), 0),
+       z = Vec3(
+         math.sin(camera.yaw) * math.cos(camera.elevation),
+         math.cos(camera.yaw) * math.cos(camera.elevation),
+         math.sin(camera.elevation),
+       );
   final Offset center;
   final double unit;
   final Vec3 origin, x, z;

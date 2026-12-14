@@ -9,10 +9,20 @@ Institute of Technology under contract with NASA through the Exoplanet Explorati
 Program. NightSky combines Planetary Systems Composite Parameters and TESS
 Objects of Interest with IAU star names and Hipparcos identifiers.
 https://exoplanetarchive.ipac.caltech.edu/
+Composite orbital, stellar and planetary parameters
+https://doi.org/10.26133/NEA13
+Archive estimates and mass-radius relations
+https://exoplanetarchive.ipac.caltech.edu/docs/pscp_calc.html
+Planet classifications from the NASA Science Exoplanet Catalog
+https://science.nasa.gov/exoplanets/exoplanet-catalog/
+Rocky composition references for Kepler-36 b and TRAPPIST-1 b through h
+https://science.nasa.gov/resource/a-planetary-odd-couple/
+https://science.nasa.gov/universe/exoplanets/seven-rocky-trappist-1-planets-may-be-made-of-similar-stuff/
 Additional reports from the Extrasolar Planets Encyclopaedia
 https://exoplanet.eu/catalog/hip_560_b--10784/
 https://exoplanet.eu/catalog/hip_71639_b--12972/
-Orbital scenes are illustrations. NightSky generates hypothetical systems locally.
+Orbital phases, orientations, colours and textures are illustrative.
+NightSky generates hypothetical systems locally.
 
 Stars and constellation figures: d3-celestial, Copyright (c) 2015 Olaf Frohn,
 BSD-3-Clause. Source: https://github.com/ofrohn/d3-celestial
