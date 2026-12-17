@@ -49,6 +49,8 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     fetch(args.output, *DATABASE)
+    # NamedTemporaryFile uses 0600. The container reads this public file as UID 65532.
+    (args.output / DATABASE[1]).chmod(0o644)
     if args.examples:
         for altitude, digest in EXAMPLES.items():
             fetch(args.output, f"examples/data/2019-07-29T204726_Alt{altitude}_Azi-135_Try1.tiff",
