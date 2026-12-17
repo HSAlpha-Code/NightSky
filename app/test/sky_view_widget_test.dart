@@ -39,8 +39,10 @@ class _DelayedSettingsStore extends MemorySettingsStore {
 
 void main() {
   late SkyCatalog catalog;
+  late OpenNgcSearch openNgc;
 
   setUpAll(() {
+    openNgc = OpenNgcSearch.parse(File('assets/sky/openngc.json').readAsStringSync());
     final starsBytes = File('assets/sky/stars.bin').readAsBytesSync();
     final catalogJson = File('assets/sky/sky_catalog.json').readAsStringSync();
     catalog = SkyCatalog.parse(
@@ -59,6 +61,7 @@ void main() {
         settingsStoreProvider.overrideWithValue(settingsStore ?? MemorySettingsStore()),
         cacheStoreProvider.overrideWithValue(MemoryCacheStore()),
         apiClientProvider.overrideWithValue(ApiClient('http://test', dio: fakeDio(b))),
+        openNgcProvider.overrideWith((_) async => openNgc),
         skyCatalogProvider.overrideWith((_) async => catalog),
         skyPanoramaProvider.overrideWith(_NullPanoramaNotifier.new),
         skyShaderProgramProvider.overrideWith((_) async => null),
@@ -279,6 +282,24 @@ void main() {
     expect(find.text('Sydney, Australia'), findsOneWidget);
   });
 
+  test('OpenNGC resolves alternate IDs without expanding the sky overlay', () {
+    for (final entry in {
+      'ngc2207': 'NGC2207',
+      'pgc018749': 'NGC2207',
+      'ic11': 'NGC0281',
+      'ic0011': 'NGC0281',
+      'messier102': 'NGC5866',
+      'horseheadnebula': 'B033',
+    }.entries) {
+      final exact = <String>{};
+      final hits = openNgc.matches(entry.key, catalog, exact).toList();
+      expect(exact, contains(entry.value), reason: entry.key);
+      expect(hits.where((obj) => obj.id == entry.value), hasLength(1));
+    }
+    expect(openNgc.unavailableName('ic1064'), 'IC 1064');
+    expect(catalog.deepSkyObjects.any((obj) => obj.id == 'NGC2207'), isFalse);
+  });
+
   testWidgets('Find object guides user toward target and locks on when centered', (tester) async {
     final c = makeContainer();
     await tester.pumpWidget(
@@ -300,6 +321,12 @@ void main() {
     await tester.tap(find.byKey(const Key('sky-find-button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+
+    for (final query in ['NGC 2207', 'ngc2207', 'PGC 018749']) {
+      await tester.enterText(find.byKey(const Key('sky-search-input')), query);
+      await tester.pump();
+      expect(find.widgetWithText(ListTile, 'NGC 2207'), findsOneWidget);
+    }
 
     await tester.enterText(find.byKey(const Key('sky-search-input')), 'Saturn');
     await tester.pump();

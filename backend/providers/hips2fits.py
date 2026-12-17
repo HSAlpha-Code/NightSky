@@ -3,6 +3,7 @@
 If CDS can't be reached (some ISPs can't route to Strasbourg) and the survey has a mirror
 (`mirror`, e.g. ESA ESASky), the cutout is rendered locally from the mirror's HiPS tiles.
 """
+import json
 import logging
 
 from django.conf import settings
@@ -64,16 +65,12 @@ class Hips2FitsProvider(ImageProvider):
             raise ProviderError(f"HiPS mirror failed: {exc}") from exc
 
     def _fetch_cds(self, ra, dec, fov_deg, rotation_deg, width_px, height_px) -> bytes:
+        # CDS's scalar parameters use the opposite roll and the longest image side.
+        wcs = hips_render.output_wcs(ra, dec, fov_deg, rotation_deg, width_px, height_px)
+        header = dict(wcs.to_header(), NAXIS1=int(width_px), NAXIS2=int(height_px))
         params = {
             "hips": self.hips_id,
-            "ra": f"{ra:.6f}",
-            "dec": f"{dec:.6f}",
-            "fov": f"{fov_deg:.6f}",       # horizontal (width) FOV in degrees
-            "width": int(width_px),
-            "height": int(height_px),
-            "projection": "TAN",
-            "coordsys": "icrs",
-            "rotation_angle": f"{rotation_deg:.3f}",
+            "wcs": json.dumps(header),
             "format": "jpg",
         }
         # With a mirror available, don't spend retries on an unreachable CDS.

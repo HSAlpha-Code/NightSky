@@ -393,15 +393,8 @@ pub async fn limited_response(response: reqwest::Response, cap: usize) -> anyhow
 pub async fn cds(state: &Shared, f: Field, survey: &str) -> anyhow::Result<Picture> {
     let params = [
         ("hips", survey.to_string()),
-        ("ra", format!("{:.6}", f.ra)),
-        ("dec", format!("{:.6}", f.dec)),
-        ("fov", format!("{:.6}", f.fov)),
-        ("width", f.width.to_string()),
-        ("height", f.height.to_string()),
-        ("projection", "TAN".into()),
-        ("coordsys", "icrs".into()),
-        // CDS rotates the projection clockwise as seen in the image, matching FITS PC.
-        ("rotation_angle", format!("{:.3}", f.rotation)),
+        // CDS's scalar parameters use the opposite roll and the longest image side.
+        ("wcs", f.fits_wcs().to_string()),
         ("format", "jpg".into()),
     ];
     let permit = state.network.acquire().await?;

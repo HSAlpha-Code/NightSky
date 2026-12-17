@@ -300,7 +300,7 @@ class _SkySearchSheetState extends ConsumerState<SkySearchSheet> {
     super.dispose();
   }
 
-  List<(SkyObject, double, double)> _buildResults(SystemCatalog? systems) {
+  List<(SkyObject, double, double)> _buildResults(SystemCatalog? systems, OpenNgcSearch? ngc) {
     final q = _queryController.text.trim().toLowerCase();
     final cat = widget.catalog;
     final systemBrowse = q.isEmpty &&
@@ -333,7 +333,10 @@ class _SkySearchSheetState extends ConsumerState<SkySearchSheet> {
       ...widget.solarSystem.allBodies,
       if (cat != null) ...[
         for (final idx in cat.namedStarIndices) cat.starObjectAt(idx),
-        ...cat.deepSkyObjects,
+        if (query.isNotEmpty && ngc != null)
+          ...ngc.matches(query, cat, exact)
+        else
+          ...cat.deepSkyObjects,
         for (final c in cat.constellations) cat.constellationObject(c),
       ],
     ];
@@ -356,7 +359,7 @@ class _SkySearchSheetState extends ConsumerState<SkySearchSheet> {
           _SearchCategory.systems || _SearchCategory.candidates => false,
         };
         if (!keep) continue;
-      } else {
+      } else if (obj.kind != SkyBodyKind.dso || ngc == null || query.isEmpty) {
         final hay = [
           obj.name.toLowerCase(),
           obj.id.toLowerCase(),
@@ -396,7 +399,9 @@ class _SkySearchSheetState extends ConsumerState<SkySearchSheet> {
   Widget build(BuildContext context) {
     final archive = ref.watch(systemsProvider);
     final systems = archive.value;
-    final results = _buildResults(systems);
+    final openNgc = ref.watch(openNgcProvider);
+    final results = _buildResults(systems, openNgc.value);
+    final unavailable = openNgc.value?.unavailableName(searchKey(_queryController.text));
     final labels = {
       _SearchCategory.visible: 'Up tonight',
       _SearchCategory.solarSystem: 'Solar System',
@@ -464,8 +469,16 @@ class _SkySearchSheetState extends ConsumerState<SkySearchSheet> {
                     ],
                   ),
                 ),
+              if (unavailable != null)
+                Text('$unavailable is listed as nonexistent in OpenNGC.'),
+              if (_queryController.text.isNotEmpty && openNgc.isLoading)
+                const LinearProgressIndicator(),
+              if (openNgc.hasError)
+                const Text('Full OpenNGC search unavailable.'),
               Expanded(
-                child: results.isEmpty
+                child: results.isEmpty && (unavailable != null || openNgc.isLoading)
+                    ? const SizedBox.shrink()
+                    : results.isEmpty
                     ? Center(child: Text(archive.isLoading ? 'Loading planetary systems…' :
                         archive.hasError ? 'Planetary catalogue unavailable' : 'No matching sky objects.'))
                     : ListView.builder(

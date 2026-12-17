@@ -273,32 +273,7 @@ class SkyCatalog {
     final dsos = <SkyObject>[];
     for (final raw in (decoded['dso'] as List? ?? const [])) {
       final m = raw as Map<String, dynamic>;
-      final ra = (m['ra'] as num).toDouble();
-      final dec = (m['dec'] as num).toDouble();
-      final conCode = (m['con'] ?? '') as String;
-      final conName = conByCode[conCode]?.name ?? conCode;
-      final typeLabel = (m['type'] ?? 'Deep-sky object') as String;
-      final messier = (m['m'] as num?)?.toInt();
-      final aliases = [for (final a in (m['aliases'] as List? ?? const [])) a as String];
-      dsos.add(
-        SkyObject(
-          id: m['id'] as String,
-          name: m['name'] as String,
-          kind: SkyBodyKind.dso,
-          typeLabel: typeLabel,
-          icrs: raDecToVec(ra, dec),
-          raDeg: ra,
-          decDeg: dec,
-          magnitude: (m['mag'] as num?)?.toDouble(),
-          sizeArcmin: (m['size'] as num?)?.toDouble(),
-          messier: messier,
-          constellation: conName,
-          aliases: aliases,
-          distanceLy: (m['dist'] as num?)?.toDouble(),
-          color: const Color(0xFF9AD0FF),
-          summary: _dsoSummary(typeLabel, conName, messier),
-        ),
-      );
+      dsos.add(_deepSkyObject(m, conByCode));
     }
 
     return SkyCatalog._(
@@ -415,3 +390,93 @@ Color bvToStarColor(double bv) {
 }
 
 final skyCatalogProvider = FutureProvider<SkyCatalog>((ref) => SkyCatalog.load());
+
+SkyObject _deepSkyObject(
+  Map<String, dynamic> m,
+  Map<String, ConstellationEntry> conByCode,
+) {
+  final ra = (m['ra'] as num).toDouble();
+  final dec = (m['dec'] as num).toDouble();
+  final conCode = (m['con'] ?? '') as String;
+  final conName = conByCode[conCode]?.name ?? conCode;
+  final typeLabel = (m['type'] ?? 'Deep-sky object') as String;
+  final messier = (m['m'] as num?)?.toInt();
+  final aliases = [
+    for (final a in (m['aliases'] as List? ?? const [])) a as String,
+  ];
+  return SkyObject(
+    id: m['id'] as String,
+    name: m['name'] as String,
+    kind: SkyBodyKind.dso,
+    typeLabel: typeLabel,
+    icrs: raDecToVec(ra, dec),
+    raDeg: ra,
+    decDeg: dec,
+    magnitude: (m['mag'] as num?)?.toDouble(),
+    sizeArcmin: (m['size'] as num?)?.toDouble(),
+    messier: messier,
+    constellation: conName,
+    aliases: aliases,
+    distanceLy: (m['dist'] as num?)?.toDouble(),
+    color: const Color(0xFF9AD0FF),
+    summary: _dsoSummary(typeLabel, conName, messier),
+  );
+}
+
+/// Loaded only when Find opens. The painter and hit testing keep their small catalog.
+final openNgcProvider = FutureProvider<OpenNgcSearch>((ref) async {
+  final json = await rootBundle.loadString('assets/sky/openngc.json');
+  return compute(OpenNgcSearch.parse, json);
+});
+
+class OpenNgcSearch {
+  OpenNgcSearch._(this._rows, this._unavailable);
+
+  final List<Map<String, dynamic>> _rows;
+  final Map<String, String> _unavailable;
+
+  static OpenNgcSearch parse(String json) {
+    final rows = <Map<String, dynamic>>[];
+    final unavailable = <String, String>{};
+    for (final row in (jsonDecode(json) as List).cast<Map<String, dynamic>>()) {
+      if (row['unavailable'] == true) {
+        final name = row['name'] as String;
+        unavailable[(row['id'] as String).toLowerCase()] = name;
+        unavailable[name.toLowerCase().replaceAll(' ', '')] = name;
+      } else {
+        rows.add(row);
+      }
+    }
+    return OpenNgcSearch._(rows, unavailable);
+  }
+
+  String? unavailableName(String query) => _unavailable[query];
+
+  /// Rows are brightness ordered. Bound projection work for broad queries like
+  /// "NGC", but always scan to the end for exact designations and aliases.
+  Iterable<SkyObject> matches(
+    String query,
+    SkyCatalog catalog,
+    Set<String> exact,
+  ) sync* {
+    if (query.isEmpty) return;
+    var prefixes = 0;
+    var others = 0;
+    final token = '|$query|';
+    for (final row in _rows) {
+      final keys = row['keys'] as String;
+      if (!keys.contains(query)) continue;
+      if ('|$keys|'.contains(token)) {
+        exact.add(row['id'] as String);
+      } else if ((row['name'] as String)
+          .toLowerCase()
+          .replaceAll(' ', '')
+          .startsWith(query)) {
+        if (++prefixes > 60) continue;
+      } else if (++others > 60) {
+        continue;
+      }
+      yield _deepSkyObject(row, catalog.constellationByCode);
+    }
+  }
+}

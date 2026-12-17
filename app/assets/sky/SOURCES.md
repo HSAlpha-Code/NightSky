@@ -9,6 +9,7 @@ All catalogs and imagery shipped inside `app/assets/sky/` are used offline at ru
 | `sky_catalog.json` (`named_stars`) | 574 proper star names & Bayer designations | IAU Working Group on Star Names (`IAU-WGSN.csv` / `IAU-CSN.txt`) + `ofrohn/d3-celestial` (`starnames.json`) | IAU Public / BSD-3-Clause |
 | `sky_catalog.json` (`constellations`) | 88 IAU constellation stick figures & names | `ofrohn/d3-celestial` (`constellations.lines.json`, `constellations.json`) | BSD-3-Clause (Copyright © 2015 Olaf Frohn) |
 | `sky_catalog.json` (`dso`) | 145 Messier, curated & bright deep-sky objects | OpenNGC (`NGC.csv` + `addendum.csv`, Mattia Verga) | CC BY-SA 4.0 |
+| `openngc.json` | Full offline search with duplicate designations as aliases | OpenNGC (`NGC.csv` + `addendum.csv`, Mattia Verga) | CC BY-SA 4.0 |
 
 The bundled map is derived from `starmap_2020_8k_gal.exr` (corrected 4 January 2021),
 SHA-256 `d70924422d3e0159764b16a19658784befcf73b97e06e5c16614860c1514bb58`.

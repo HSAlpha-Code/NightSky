@@ -72,6 +72,7 @@ flutter:
     - assets/sky/nasa_2020_west.webp
     - assets/sky/stars.bin
     - assets/sky/sky_catalog.json
+    - assets/sky/openngc.json
     - assets/sky/systems.json
 
   shaders:

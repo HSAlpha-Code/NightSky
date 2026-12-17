@@ -1,7 +1,9 @@
+import json
 from unittest.mock import patch
 
 import httpx
 import numpy as np
+from astropy.wcs import WCS
 from django.core.cache import cache, caches
 from django.test import SimpleTestCase, override_settings
 
@@ -63,9 +65,30 @@ class Hips2FitsTests(SimpleTestCase):
         self.assertEqual(data, b"\xff\xd8jpeg")
         params = mock_get.call_args.kwargs["params"]
         self.assertEqual(params["hips"], "CDS/P/DSS2/color")
-        self.assertEqual((params["width"], params["height"]), (600, 400))
-        self.assertEqual(params["rotation_angle"], "15.000")
-        self.assertEqual(params["projection"], "TAN")
+        self.assertNotIn("rotation_angle", params)
+        wcs = WCS(json.loads(params["wcs"]))
+        self.assertEqual(wcs.pixel_shape, (600, 400))
+        self.assertEqual(list(wcs.wcs.ctype), ["RA---TAN", "DEC--TAN"])
+        np.testing.assert_allclose(wcs.wcs.crpix, [300.5, 200.5])
+        np.testing.assert_allclose(wcs.wcs.crval, [83.82, -5.39])
+        angle = np.deg2rad(15)
+        np.testing.assert_allclose(wcs.pixel_scale_matrix * 300,
+                                   [[-np.cos(angle), np.sin(angle)],
+                                    [np.sin(angle), np.cos(angle)]])
+
+    @patch("providers.hips2fits.http_get", return_value=_resp())
+    def test_cds_wcs_matches_survey_pixels(self, mock_get):
+        # Pixel centers from CDS FITS headers, converted to top-left JPEG coordinates.
+        for field, target, expected in [
+            ((350.133333, 59.017222, 50.9, 90, 300, 400), (10.6847, 41.269), (53.4723, 103.4616)),
+            ((83, -5, 8, 37, 400, 300), (83.822, -5.391), (155.0360, 140.5082)),
+            ((200, -45, 23, 270, 320, 320), (201, -47), (187.3980, 168.9947)),
+        ]:
+            with self.subTest(field=field):
+                _cds_only().fetch_cutout(*field)
+                wcs = WCS(json.loads(mock_get.call_args.kwargs["params"]["wcs"]))
+                x, y = wcs.all_world2pix(*target, 0)
+                np.testing.assert_allclose([x, field[-1] - 1 - y], expected, atol=0.001)
 
     @patch("providers.hips2fits.http_get", return_value=_resp(content=b"error", ctype="text/plain"))
     def test_non_image_response_raises(self, _):

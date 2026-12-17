@@ -62,12 +62,28 @@ async fn dss_cutout_request_attribution_and_fallback() {
                 std::collections::HashMap<String, String>,
             >| async move {
                 assert_eq!(p["hips"], "CDS/P/DSS2/color");
-                assert_eq!(p["projection"], "TAN");
-                assert_eq!(p["coordsys"], "icrs");
-                assert_eq!(p["ra"], "359.000000");
-                assert_eq!(p["rotation_angle"], "75.000");
+                assert_eq!(p["format"], "jpg");
+                assert!(!p.contains_key("rotation_angle"));
+                let w: Value = serde_json::from_str(&p["wcs"]).unwrap();
+                assert_eq!(w["CTYPE1"], "RA---TAN");
+                assert_eq!(w["CTYPE2"], "DEC--TAN");
+                assert_eq!(w["RADESYS"], "ICRS");
+                assert_eq!(w["CRVAL1"], 359.0);
+                assert_eq!(w["CRPIX1"], 32.5);
+                assert_eq!(w["CRPIX2"], 48.5);
+                assert_eq!(w["NAXIS1"], 64);
+                assert_eq!(w["NAXIS2"], 96);
+                let (sin, cos) = 75_f64.to_radians().sin_cos();
+                for (key, value) in [
+                    ("CD1_1", -cos),
+                    ("CD1_2", sin),
+                    ("CD2_1", sin),
+                    ("CD2_2", cos),
+                ] {
+                    assert!((w[key].as_f64().unwrap() * 64.0 - value).abs() < 1e-12);
+                }
                 let mut bytes = Cursor::new(Vec::new());
-                DynamicImage::new_rgb8(64, 64)
+                DynamicImage::new_rgb8(64, 96)
                     .write_to(&mut bytes, ImageFormat::Jpeg)
                     .unwrap();
                 ([("content-type", "image/jpeg")], bytes.into_inner())
@@ -86,7 +102,7 @@ async fn dss_cutout_request_attribution_and_fallback() {
     .unwrap();
     let response = app.oneshot(Request::post("/api/sky-image")
         .header("content-type","application/json")
-        .body(Body::from(r#"{"ra":-1,"dec":0,"fov":1,"rotation":75,"provider":"nasa_starmap_2020","width":64,"height":64}"#))
+        .body(Body::from(r#"{"ra":-1,"dec":0,"fov":1,"rotation":75,"provider":"nasa_starmap_2020","width":64,"height":96}"#))
         .unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["x-provider"], "dss2_color");
@@ -141,6 +157,30 @@ async fn solve_errors_and_greenwich_sensor_fallback() {
     assert!((solution["alt"].as_f64().unwrap() - 90.0).abs() < 1e-9);
     assert!((solution["ra"].as_f64().unwrap() - 197.5).abs() < 0.5);
     assert!((solution["dec"].as_f64().unwrap() - 51.4).abs() < 0.5);
+}
+
+#[tokio::test]
+async fn m31_across_zero_ra_matches_dss_pixels() {
+    let app = app(Config {
+        mast_url: "http://127.0.0.1:1".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    // Top-left, zero-based pixel centers from the explicit CDS FITS WCS.
+    let result = get(
+        &app,
+        "/api/landmarks?ra=350.133333&dec=59.017222&fov=50.9&rotation=90&aspect=1.333333",
+    )
+    .await;
+    let markers = data(result).await;
+    let m31 = markers["landmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "NGC0224")
+        .unwrap();
+    assert!((m31["x"].as_f64().unwrap() * 300.0 - 0.5 - 53.47).abs() < 0.1);
+    assert!((m31["y"].as_f64().unwrap() * 400.0 - 0.5 - 103.46).abs() < 0.1);
 }
 
 #[tokio::test]

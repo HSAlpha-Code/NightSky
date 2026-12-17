@@ -30,7 +30,7 @@ def cache_key(provider_key, ra, dec, fov, rotation, width, height) -> str:
     precision = 3 if fov >= 0.002 * max(width, height) else 9
     raw = (f"{provider_key}|{ra % 360:.{precision}f}|{dec:.{precision}f}|{fov:.{precision}f}"
            f"|{rotation % 360:.3f}|{int(width)}x{int(height)}")
-    return "skyimg:" + hashlib.sha1(raw.encode()).hexdigest()
+    return "skyimg:v2:" + hashlib.sha1(raw.encode()).hexdigest()
 
 
 def _down_key(provider: ImageProvider) -> str:

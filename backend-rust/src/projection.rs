@@ -33,17 +33,42 @@ pub struct Field {
 }
 
 impl Field {
+    // FITS columns are right and up in the local (east, north) tangent plane.
+    fn axes(self) -> [[f64; 2]; 2] {
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        [[-cos, sin], [sin, cos]]
+    }
+
+    fn degrees_per_pixel(self) -> f64 {
+        self.fov / f64::from(self.width)
+    }
+
+    pub fn fits_wcs(self) -> serde_json::Value {
+        let [[a, b], [c, d]] = self.axes();
+        let s = self.degrees_per_pixel();
+        serde_json::json!({
+            "NAXIS1": self.width, "NAXIS2": self.height,
+            "CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "RADESYS": "ICRS",
+            "CRVAL1": self.ra, "CRVAL2": self.dec,
+            // FITS pixel centers start at one.
+            "CRPIX1": (f64::from(self.width) + 1.0) / 2.0,
+            "CRPIX2": (f64::from(self.height) + 1.0) / 2.0,
+            "CD1_1": s * a, "CD1_2": s * b,
+            "CD2_1": s * c, "CD2_2": s * d,
+        })
+    }
+
     pub fn projection(self) -> Projection {
         let ra = self.ra.to_radians();
         let dec = self.dec.to_radians();
         let east = [-ra.sin(), ra.cos(), 0.0];
         let north = [-dec.sin() * ra.cos(), -dec.sin() * ra.sin(), dec.cos()];
-        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        let [[a, b], [c, d]] = self.axes();
         Projection {
             center: unit(ra, dec),
-            right: std::array::from_fn(|i| -cos * east[i] + sin * north[i]),
-            down: std::array::from_fn(|i| -sin * east[i] - cos * north[i]),
-            scale: self.fov.to_radians() / f64::from(self.width),
+            right: std::array::from_fn(|i| a * east[i] + c * north[i]),
+            down: std::array::from_fn(|i| -b * east[i] - d * north[i]),
+            scale: self.degrees_per_pixel().to_radians(),
             cx: (f64::from(self.width) - 1.0) / 2.0,
             cy: (f64::from(self.height) - 1.0) / 2.0,
         }

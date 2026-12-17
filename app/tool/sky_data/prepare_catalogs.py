@@ -12,7 +12,7 @@ Data sources & licenses:
 2. Constellation stick figures & metadata (88 IAU constellations):
    - d3-celestial (`data/constellations.lines.json`, `data/constellations.json`),
      Copyright (c) 2015 Olaf Frohn, BSD-3-Clause License.
-3. Deep-sky objects (Messier + bright named NGC/IC/Melotte/Caldwell objects, matching backend IDs):
+3. Deep-sky objects (full OpenNGC search and a smaller sky overlay):
    - OpenNGC (`backend/data/catalogs/NGC.csv` + `addendum.csv`), Mattia Verga, CC BY-SA 4.0.
 """
 import csv
@@ -251,7 +251,7 @@ def build_constellations():
     return sorted(by_code.values(), key=lambda c: c["name"])
 
 
-def build_dso():
+def build_dso(*, search=False):
     curated_ids = set()
     if CURATED_MANIFEST.exists():
         manifest = json.loads(CURATED_MANIFEST.read_text(encoding="utf-8"))
@@ -262,8 +262,19 @@ def build_dso():
     rows = []
     for fname in ("NGC.csv", "addendum.csv"):
         p = BACKEND_CATALOGS / fname
-        if p.exists():
-            rows.extend(csv.DictReader(p.read_text(encoding="utf-8").splitlines(), delimiter=";"))
+        rows.extend(csv.DictReader(p.read_text(encoding="utf-8").splitlines(), delimiter=";"))
+
+    duplicates = {}
+    if search:
+        for row in rows:
+            if row["Type"] == "Dup":
+                if row["Name"] == "M102":
+                    target = "NGC5866"
+                elif row["NGC"]:
+                    target = "NGC" + row["NGC"]
+                else:
+                    target = "IC" + row["IC"]
+                duplicates.setdefault(target, []).append(row["Name"])
 
     seen = set()
     out = []
@@ -274,7 +285,13 @@ def build_dso():
             continue
         messier = int(row["M"]) if (row.get("M") or "").strip().isdigit() else None
         messier = messier or MESSIER_OVERRIDES.get(row_id)
-        if kind in SKIP_TYPES and (kind in NEVER_KEEP or not messier) and row_id not in curated_ids:
+        if search and kind == "Dup":
+            continue
+        if search and kind == "NonEx":
+            out.append({"id": row_id, "name": _pretty_code(row_id), "mag": None,
+                        "m": None, "unavailable": True})
+            continue
+        if not search and kind in SKIP_TYPES and (kind in NEVER_KEEP or not messier) and row_id not in curated_ids:
             continue
         try:
             ra = _sexagesimal(row["RA"]) * 15.0
@@ -293,7 +310,7 @@ def build_dso():
             or row_id in curated_ids
             or (bool(common) and mag is not None and mag <= 7.2)
         )
-        if not keep:
+        if not search and not keep:
             continue
 
         seen.add(row_id)
@@ -301,7 +318,10 @@ def build_dso():
         name = common[0] if common else (f"M{messier}" if messier else code)
         aliases = [f"M{messier}" if messier else "", code, *common[1:]]
         same = lambda a: a.replace(" ", "").lower() == name.replace(" ", "").lower()
-        clean_aliases = list(dict.fromkeys(a for a in aliases if a and not same(a)))[:3]
+        aliases.extend(_pretty_code(key) for key in duplicates.get(row_id, []))
+        clean_aliases = list(dict.fromkeys(a for a in aliases if a and not same(a)))
+        if not search:
+            clean_aliases = clean_aliases[:3]
         size_arcmin = _float(row.get("MajAx"))
         dist = _distance_ly(_float(row.get("Pax")), _float(row.get("Redshift")))
 
@@ -319,8 +339,31 @@ def build_dso():
             "dist": dist,
         })
 
+        if search:
+            keys = [row_id, name, *clean_aliases, *duplicates.get(row_id, []),
+                    out[-1]["type"], *row["Identifiers"].split(",")]
+            if messier:
+                keys.append(f"Messier {messier}")
+            out[-1]["keys"] = "|".join(dict.fromkeys(
+                re.sub(r"[\s-]", "", key.lower()) for key in keys if key
+            ))
+
+    if search:
+        if len(out) + sum(map(len, duplicates.values())) != len(rows):
+            raise ValueError("Incomplete OpenNGC search catalog")
+        if duplicates.keys() - seen:
+            raise ValueError(f"Missing canonical objects: {duplicates.keys() - seen}")
+        out.sort(key=lambda d: d["mag"] if d["mag"] is not None else 99.0)
+        return out
     out.sort(key=lambda d: (0 if d["m"] else 1, d["mag"] if d["mag"] is not None else 99.0))
     return out
+
+
+def write_search_catalog():
+    (OUT_DIR / "openngc.json").write_text(
+        json.dumps(build_dso(search=True), separators=(",", ":"), ensure_ascii=False),
+        encoding="utf-8",
+    )
 
 
 def write_sources_doc(star_count: int, named_count: int, con_count: int, dso_count: int) -> None:
@@ -341,7 +384,8 @@ def write_sources_doc(star_count: int, named_count: int, con_count: int, dso_cou
         "BSD-3-Clause (Copyright © 2015 Olaf Frohn) |\n"
         f"| `sky_catalog.json` (`dso`) | {dso_count} Messier, curated & bright deep-sky objects | "
         "OpenNGC (`NGC.csv` + `addendum.csv`, Mattia Verga) | "
-        "CC BY-SA 4.0 |\n",
+        "CC BY-SA 4.0 |\n"
+        "| `openngc.json` | Full offline search with duplicate designations as aliases | OpenNGC (`NGC.csv` + `addendum.csv`, Mattia Verga) | CC BY-SA 4.0 |\n",
         encoding="utf-8",
     )
 
@@ -351,6 +395,7 @@ def main() -> None:
     stars_bin, named_stars = build_stars()
     constellations = build_constellations()
     dso = build_dso()
+    write_search_catalog()
 
     stars_path = OUT_DIR / "stars.bin"
     stars_path.write_bytes(stars_bin)
